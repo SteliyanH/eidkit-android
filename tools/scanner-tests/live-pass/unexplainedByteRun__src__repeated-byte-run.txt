@@ -1,0 +1,2 @@
+val mask = byteArrayOf(0x00, 0x00, 0x00, 0x00)
+val fill = intArrayOf(255, 255, 255)

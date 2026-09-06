@@ -1,0 +1,1 @@
+The citizen certificate file is read once the channel is up.

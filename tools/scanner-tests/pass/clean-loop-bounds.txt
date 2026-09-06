@@ -1,0 +1,1 @@
+for (index in 0 until 16) { total += index }

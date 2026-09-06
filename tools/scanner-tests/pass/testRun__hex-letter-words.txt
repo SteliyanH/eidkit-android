@@ -1,0 +1,2 @@
+val header = byteArrayOf(0x9A)
+// The decade-old facade of a deadbeef sentinel value.

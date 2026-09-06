@@ -1,0 +1,2 @@
+// spec-cite ISO 7816-4 GET RESPONSE header
+val get = byteArrayOf(0x12, 0x34)

@@ -1,0 +1,2 @@
+val keyLength = 256
+val blockSize = 16

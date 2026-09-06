@@ -1,0 +1,4 @@
+val a: Byte = 0xAB.toByte()
+val b: Byte = 0x01
+val c: Byte = 0xC0.toByte()
+val d: Byte = 0xDE.toByte()

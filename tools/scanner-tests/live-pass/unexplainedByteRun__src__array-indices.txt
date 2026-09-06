@@ -1,0 +1,3 @@
+assertEquals(sentinel, entry.command[0])
+entry.command[1] = vandal
+val x = bytes[2]

@@ -1,0 +1,36 @@
+# no-card-constants.sh allowlist
+#
+# Format: <rule>|<exact path>|<value>|<reason>
+#
+# All four fields are REQUIRED, and neither the path nor the value may be `*`.
+#   - the path is matched EXACTLY, never as a prefix
+#   - the value names the SPECIFIC constant being exempted
+#   - the reason says why that specific value is not card material
+#
+# An early version of the iOS twin matched paths by prefix and exempted a whole
+# RULE for a whole FILE. One entry therefore silenced every constant of that
+# class in that file — and in any path that merely began with the same
+# characters — without anyone stating which value was being waved through. That
+# is a hole, not an allowlist.
+#
+# THE BAR IS HIGH. An entry is justified only when the matched value is a
+# citation of a published specification or an obviously invented example. Never
+# when it is a real value someone wants to keep. Prefer an inline `spec-cite`
+# marker on the line itself, which is scoped to ten lines and needs no entry
+# here at all.
+#
+# Rules: unexplainedByteRun, proseByteRun, keyReferenceBinding,
+#        fileIdentifierBinding, statusWordOverride, namedCard
+#
+# (No entries. Every exemption currently needed is an inline spec-cite marker,
+# which is the preferred form because it sits next to the bytes it explains.)
+
+# ── Entries ───────────────────────────────────────────────────────────────
+# Four. Each names one path and one value, and says why that value is not card
+# material. Prefer an inline `spec-cite` marker to anything here; these four are
+# cases where no marker is possible or where the marker would be wrong.
+
+keyReferenceBinding|Schema/card-profile.schema.json|BE|Two hex-looking characters inside the English word "byte" in a prose description of the reference syntax. Not a value; there is no value on that line. The schema has a stricter control of its own — SharedArtefactParityTest pins its SHA-256 against the eidkit-ios copy, so any edit fails the build.
+keyReferenceBinding|eidkit-core/src/test/kotlin/io/github/eidkit/MirroredNamesTest.kt|EC|The wire string "ec" — the NAME of a key TYPE, which is quoted two-character hex by coincidence. CardKeyType deliberately carries no reference byte at all; the test on that line asserts exactly that.
+unexplainedByteRun|eidkit-core/src/test/kotlin/io/github/eidkit/SharedArtefactParityTest.kt|7635D5E80BBC57409833C8AFB98BE0086E1ABE8272320E222E287A4BB37C2839|SHA-256 of Schema/card-profile.schema.json, taken from eidkit-ios. A 32-byte digest, not a card constant; it is the anti-drift control for a shared artefact.
+unexplainedByteRun|eidkit-core/src/test/kotlin/io/github/eidkit/SharedArtefactParityTest.kt|D30DD79FC65F97FC9FB70AB39BE2E42F1B7C00C776F42C62824A78C3B09D03BC|SHA-256 of the shipped empty template profile, taken from eidkit-ios. Same reason.

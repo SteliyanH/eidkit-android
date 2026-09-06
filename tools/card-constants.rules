@@ -1,0 +1,113 @@
+# card-constants.rules — what tools/no-card-constants.sh forbids.
+#
+# THIS FILE NAMES NO CARD CONSTANT, AND THAT IS THE DECISION OF THIS
+# REPOSITORY. The iOS twin holds a DENYLIST: it lists the real file
+# identifiers, the real command headers and the real reinterpreted status word,
+# and forbids exactly those. That works, and it has one cost worth refusing —
+# the guard then carries the very values the repository is supposed not to
+# contain, and it protects against one card only.
+#
+# The rules below are shaped the other way round. They forbid the SHAPE of card
+# knowledge rather than its content:
+#
+#   * `run`     — a multi-byte literal in library source is a finding unless a
+#                 `spec-cite` marker or an allowlist entry says why it is
+#                 generic protocol. A card file identifier is a two-byte
+#                 literal; a directory path is a four-byte literal; both are
+#                 caught without either being named here. So is the identifier
+#                 of a card nobody has written a rule for.
+#   * `context` — a line that BINDS a key reference or a file identifier and
+#                 carries any byte at all.
+#   * `wording` — a card-specific meaning written in prose, where no byte need
+#                 appear.
+#
+# The tradeoff, stated plainly: a whitelist gate produces work. Every
+# legitimate ISO 7816-4 or TR-03110 byte in library source needs one line of
+# justification, either an inline `spec-cite` marker or an allowlist entry
+# naming the exact path and the exact value. That is friction by design — the
+# alternative is a library that accumulates unexplained bytes — but it means
+# this gate's strength depends on reviewers reading citations rather than
+# rubber-stamping them.
+#
+# A PRIVATE DENYLIST CAN STILL BE ADDED. The engine keeps the iOS
+# `sequence` / `citable` / `byte` rule kinds byte-for-byte compatible, so a
+# rules file from the private application repositories can be pointed at this
+# tree with EIDKIT_EXTRA_RULES=/path/to/private.rules and both halves run
+# together. Nothing in this repository has to know what is in it.
+#
+# This file, the engine, the allowlist and the fixture corpus are excluded from
+# every scan.
+#
+# FORMAT — whitespace separated; for `wording` and `context` the last field may
+# contain spaces.
+#
+#   run       <rule> <minBytes> <passes> <pathRegex>
+#                              any byte run of <minBytes> or more, found by any
+#                              of <passes> (prefixed, decimal, barehex), in a
+#                              path matching <pathRegex>. Citable.
+#   context   <rule> <regex>   a line matching <regex> that also carries any
+#                              byte-valued literal. Citable.
+#   wording   <rule> <regex>   a card-specific meaning written in prose.
+#   sequence  <rule> <hex>     a byte sequence that must never appear.
+#                              Unconditional: no citation exempts it.
+#   citable   <rule> <hex>     same, but a `spec-cite` marker or an allowlist
+#                              entry may exempt it.
+#   byte      <rule> <hex> <regex>
+#                              a single byte that matters only when the line
+#                              also matches <regex>.
+#
+# Every rule is matched in EVERY spelling: 0x-prefixed, bare hex, spaced or
+# dashed hex, quoted hex, decimal, UInt8(n)/n.toByte()/0xNNu wrappers, octal,
+# binary and backslash escapes, whether written on one line or split across as
+# many as six.
+
+# ── Unexplained byte literals in library source ───────────────────────────
+# Two bytes is the floor because a file identifier is two bytes. Every pass is
+# enabled here: source is where a constant would be written deliberately, in
+# whatever spelling its author preferred.
+run  unexplainedByteRun  2  prefixed,barehex  ^eidkit-(core|android)/src/.*\.(kt|kts|java|json|pro|xml)$
+# Three bytes for the DECIMAL passes, not two. A bare decimal pair in real
+# source is overwhelmingly two small integers; three or more adjacent byte-
+# valued numerals is data. The iOS wound — a four-byte certificate path written
+# as UInt8(171), UInt8(1), UInt8(192), UInt8(222) — is caught at three.
+run  unexplainedByteRun  3  decimal  ^eidkit-(core|android)/src/.*\.(kt|kts|java|json|pro|xml)$
+
+# SCHEMA IS DELIBERATELY OUT OF SCOPE, AND IT HAS ITS OWN, STRICTER CONTROL.
+# Schema/card-profile.schema.json is a SHARED ARTEFACT, byte-identical to the
+# copy in eidkit-ios, and it is a JSON Schema — which is to say it is mostly
+# regular expressions. `^[0-9A-Fa-f]{2}$` reads as the byte run 9A-FA to any
+# hex scanner, and there are eleven of them. Scanning it produced eleven
+# findings, none of them a constant, which is precisely how a gate becomes
+# something people route around.
+#
+# The control that replaces it is STRONGER, not weaker:
+# SharedArtefactParityTest pins the SHA-256 of the whole file against the iOS
+# copy, so ANY edit — a smuggled identifier included — fails the build and names
+# the file. A byte-run scan can be argued with; a digest cannot.
+
+
+# ── Unexplained byte literals in prose and in commit messages ─────────────
+# `git rm` removes nothing from a published history and a commit message is as
+# published as a file. Three bytes, and the bare-hex pass is OFF: prose is full
+# of dates, versions, object identifiers and abbreviated commit names, and a
+# gate that fires on those is a gate people route around.
+run  proseByteRun  3  prefixed,decimal  ^(COMMIT_MSG|docs/.*|.*\.md|war-council\.yaml|NOTICE)$
+
+# ── Lines that bind a reference to a byte ─────────────────────────────────
+# Names no value, so it fires for every card rather than for one. The iOS twin
+# spells this as two `byte` rules naming the two real signing key references.
+context  keyReferenceBinding     key[\s_\-]*ref|keyref|key[\s_\-]*reference|signing[\s_\-]*key|pace[\s_\-]*key|password[\s_\-]*ref|cardkeytype
+context  fileIdentifierBinding   file[\s_\-]*identifier\s*[:=]|fileid\s*[:=]|\bfid\b\s*[:=]|dedicated[\s_\-]*file\s*[:=]|applet[\s_\-]*id|\baid\b\s*[:=]|elementary[\s_\-]*file\s*[:=]
+
+# ── A status word given a card-specific meaning, written as prose ─────────
+# No byte need appear for this to be card knowledge.
+wording  statusWordOverride  card[\s_\-]*(is[\s_\-]*)?not[\s_\-]*activat
+wording  statusWordOverride  (?:means|reinterpret\w*|actually means)[\s\w]{0,20}\bon this card\b
+
+# ── Card-specific meanings and nationalities named in prose ───────────────
+# The library is card-agnostic. Naming the issuer, the country or the applet of
+# a particular card in this repository is itself the leak, whether or not a
+# byte is present. Kept deliberately short and specific rather than a general
+# nationality list, which would fire on quoted specification titles.
+wording  namedCard  \b(?:citizen|signing|qualified)[\s_\-]*certificate[\s_\-]*(?:file|ef|df)\b
+wording  namedCard  \bpin[\s_\-]*activation[\s_\-]*(?:probe|check|file)\b

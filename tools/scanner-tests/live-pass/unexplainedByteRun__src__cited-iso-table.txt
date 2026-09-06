@@ -1,0 +1,2 @@
+// spec-cite ISO 7816-4 table 6
+val defaults = listOf("6982", "6983", "6A82")

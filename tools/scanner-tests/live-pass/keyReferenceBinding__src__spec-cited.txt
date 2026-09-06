@@ -1,0 +1,2 @@
+// spec-cite TR-03110 password references
+val paceKeyRef: Byte = 0x55

@@ -1,0 +1,1 @@
+A status word is mapped to a typed error by the loaded profile.

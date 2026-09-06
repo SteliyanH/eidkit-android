@@ -1,0 +1,1 @@
+val header = byteArrayOf(0x12.toByte(), 0x34.toByte())

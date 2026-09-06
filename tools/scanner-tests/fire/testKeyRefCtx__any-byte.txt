@@ -1,0 +1,1 @@
+val slotReference: Byte = 0x77

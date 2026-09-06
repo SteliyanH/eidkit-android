@@ -1,0 +1,1 @@
+val signingKey: Byte = 0x77

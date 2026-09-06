@@ -1,0 +1,2 @@
+val hi: Byte = 0x12
+val lo: Byte = 0x34
