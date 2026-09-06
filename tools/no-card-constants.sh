@@ -36,6 +36,10 @@
 # reported clean for months; and a second gate there, pointed at a directory
 # that did not exist, swallowed the failure, printed nothing and exited 0.
 #
+# THE WORKED EXAMPLE ABOVE IS AN INVENTED VALUE — see the note in
+# tools/lib/scan.pl. A GUARD MUST NOT CONTAIN WHAT IT GUARDS AGAINST, and its
+# comments are part of the guard.
+#
 # EVERY EDGE FAILS CLOSED. A missing rules file, an unreadable engine, an empty
 # corpus, a `git ls-files` that fails, a scan that reads fewer records than the
 # producer emitted — every one of them is a hard, non-zero exit. NONE of them

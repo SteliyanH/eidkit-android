@@ -1,7 +1,12 @@
 # card-constants.rules — what tools/no-card-constants.sh forbids.
 #
 # THIS FILE NAMES NO CARD CONSTANT, AND THAT IS THE DECISION OF THIS
-# REPOSITORY. The iOS twin holds a DENYLIST: it lists the real file
+# REPOSITORY. That claim was FALSE for eleven commits: the worked example
+# further down, inherited verbatim from the iOS twin's comments, was a real
+# certificate path written in decimal. It is now an invented four-byte shape
+# taken from tools/scanner-tests/, which illustrates "one byte per line, in
+# decimal" exactly as well. A GUARD MUST NOT CONTAIN WHAT IT GUARDS AGAINST,
+# and its comments and its documentation are part of it. The iOS twin holds a DENYLIST: it lists the real file
 # identifiers, the real command headers and the real reinterpreted status word,
 # and forbids exactly those. That works, and it has one cost worth refusing —
 # the guard then carries the very values the repository is supposed not to

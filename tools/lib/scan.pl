@@ -16,6 +16,15 @@
 # months. The engine normalises FIRST and then matches, so a new wrapper syntax
 # is one line in normalise() rather than a new regex per rule.
 #
+# EVERY WORKED EXAMPLE IN THIS FILE IS AN INVENTED VALUE, AND THE INVENTION IS
+# NOT COSMETIC. AB01C0DE / 171, 1, 192, 222 is the same four-byte shape the
+# fixture corpus uses, and it demonstrates the point exactly as well as a real
+# certificate path would. An earlier revision inherited the REAL one from the
+# iOS twin, in a COMMENT — the subtler form of the trap this whole gate exists
+# to close: the worked example that makes a guard's documentation clear is
+# itself the forbidden value. Do not "improve" these digits back to something
+# realistic.
+#
 # TWO RULE KINDS ARE NEW HERE, AND THEY ARE THE REASON THIS REPOSITORY CAN
 # CARRY A GUARD WITHOUT CARRYING THE THING IT GUARDS AGAINST:
 #
