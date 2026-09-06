@@ -1,0 +1,160 @@
+EIDKit for Android
+==================
+
+Copyright (c) 2026 Steliyan Hadzhidenev.
+Licensed under the MIT License; see the LICENSE file.
+
+
+Third-party code, and a finding that had to be made before publication
+----------------------------------------------------------------------
+
+### The short version
+
+The Android implementation this library is extracted from is DERIVED FROM
+AndyQ/NFCPassportReader, exactly as the iOS one was, and carried no upstream
+notice. This was NOT known when the port began; the iOS twin's own NOTICE
+records the same correction for the same upstream, and the working assumption on
+this side was that the Android module might be independent work. It is not.
+
+That upstream is itself, in the files that matter here, a port of JMRTD, which
+is LGPL-3.0. That second link raises a question this project cannot settle by
+itself, and it is stated below rather than buried.
+
+
+### AndyQ/NFCPassportReader — MIT
+
+    https://github.com/AndyQ/NFCPassportReader
+
+The evidence is not stylistic. The predecessor module
+(25 Kotlin files, 3,114 lines) is a
+Swift-to-Kotlin translation of that project's cryptographic core, and it says so
+in ways only a translation can:
+
+  * `card/info/SecurityInfo.kt` declares `typealias OpaquePointer = Long` and
+    `private external fun decodeSubjectPublicKeyInfo(bytes: ByteArray):
+    OpaquePointer`. `OpaquePointer` is a SWIFT standard-library type. No Kotlin
+    author writes that alias; it is what is left when
+    `SecurityInfo.decodeSubjectPublicKeyInfo(encodedPublicKey:) -> OpaquePointer`
+    is translated line by line. The `external` function is a JNI declaration with
+    no native library ever loaded — a translated stub that cannot be called.
+  * `card/messaging/CardSecureMessagingSessionKeyGenerator.kt` is
+    AndyQ's `SecureMessagingSessionKeyGenerator`, including the three-entry
+    `SMSMode` enum (`ENC_MODE`, `MAC_MODE`, `PACE_MODE`) and the
+    `deriveKey(keySeed, cipherAlgName, keyLength, nonce, mode, paceKeyReference)`
+    signature. Upstream-of-upstream JMRTD has these as loose integer constants
+    on a utility class, not as an enum on a generator class; the ENUM is AndyQ's
+    shape.
+  * `card/messaging/CardSecureMessaging.kt` carries `maskClassAndPad`,
+    `buildDO8E`, `readDO87`, `readDO99` and `incSSC`, name for name.
+  * `card/info/PaceInfo.kt` and `SecurityInfo.kt` carry `checkRequiredIdentifier`,
+    `toMappingType`, `toKeyAgreementAlgorithm`, `toCipherAlgorithm`,
+    `toDigestAlgorithm`, `toKeyLength` and the full `ID_PACE_*` / `ID_CA_*` /
+    `ECDSA_PLAIN_*` object-identifier constant set.
+  * `utils/Utilities.kt` carries
+    `inferDigestAlgorithmFromCipherAlgorithmForKeyDerivation`,
+    `inferMacAlgorithmFromCipherAlgorithm`, `mapNonceGMWithECDH`,
+    `mapNonceGMWithDH`, `computeAffineY`, `toExplicitECParameterSpec`,
+    `toBouncyCastleECPoint`, `toBouncyCastleECCurve`, `os2i`, `i2os`, `wrapDO`,
+    `unwrapDO`, `pad` and `unpad`.
+
+None of those files carried a copyright header of any kind. Restoring the
+attribution is a precondition of publishing this repository at all
+(war-council.yaml, PROOF LADDER).
+
+    MIT License
+
+    Copyright (c) 2019 Andy Qua
+
+    Permission is hereby granted, free of charge, to any person obtaining a copy
+    of this software and associated documentation files (the "Software"), to deal
+    in the Software without restriction, including without limitation the rights
+    to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+    copies of the Software, and to permit persons to whom the Software is
+    furnished to do so, subject to the following conditions:
+
+    The above copyright notice and this permission notice shall be included in all
+    copies or substantial portions of the Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+    AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+    OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+    SOFTWARE.
+
+
+#### Files that will carry a per-file attribution header when they are ported
+
+Nothing derived from upstream has been ported yet — this repository is a
+scaffold, and every one of these is a stub that raises `NotImplementedError`.
+Each carries a note in its KDoc today and will carry a full per-file attribution
+header, naming the upstream source and how far it has diverged, in the same
+commit as its implementation.
+
+    eidkit-core/.../protocols/PACE.kt
+    eidkit-core/.../protocols/SecureMessaging.kt
+    eidkit-core/.../certificates/CardCertificate.kt
+    eidkit-core/.../transport/APDU.kt
+
+The remaining files — the transport contract and decorator chain, the card
+session, the card profile schema, loader and step interpreter, the operations
+layer, the typed error taxonomy and the constants gate — are original to this
+project.
+
+
+### AN OPEN LEGAL QUESTION, RAISED HERE RATHER THAN LEFT TO BE DISCOVERED
+
+The AndyQ code that the predecessor translated is, in these specific files,
+itself a port of
+
+    JMRTD — https://jmrtd.org — LGPL-3.0
+
+`Util.deriveKey`, `Util.inferDigestAlgorithmFromCipherAlgorithmForKeyDerivation`,
+`Util.mapNonceGMWithECDH`, `Util.computeAffineY`, `Util.wrapDO`/`unwrapDO`,
+`PACEInfo.checkRequiredIdentifier` and the `ID_PACE_*` constant set are JMRTD's
+names, and they arrived here through the Swift translation rather than
+independently.
+
+AndyQ/NFCPassportReader ships an MIT licence over its whole tree. Whether that
+licence can carry LGPL-3.0-derived material downstream is a question for a
+lawyer, not for a library author, and it applies EQUALLY to eidkit-ios, whose
+NOTICE currently attributes only AndyQ. It is recorded in both repositories so
+that the decision is made deliberately.
+
+Until it is settled, this is a BLOCKING ITEM BEFORE ANY PUSH, on the same
+footing as the attribution itself. The options, briefly, are: obtain the
+specification-derived algorithms from BSI TR-03110 and ICAO 9303 directly and
+reimplement them from the published documents rather than from either upstream;
+or accept and comply with the LGPL obligation; or seek clarification from the
+upstream authors. Reimplementation from the specification is the option that
+also serves the proof ladder, since every substituted primitive needs
+known-answer vectors from those documents regardless.
+
+
+### Bouncy Castle
+
+    https://www.bouncycastle.org — the Bouncy Castle Licence (an MIT variant)
+
+Fetched at build time, not vendored. Required for Brainpool curves, which the
+Android platform providers do not offer and which BSI TR-03110 makes the default
+domain-parameter family for PACE. Pure Java: no JNI, no per-ABI packaging, no
+16 KB page-alignment migration.
+
+Separately: the predecessor's `extentions/DHStandartGroupsExt.kt` reproduces the
+RFC 5114 group parameters that Bouncy Castle's own
+`org.bouncycastle.crypto.agreement.DHStandardGroups` already provides. If those
+groups are needed at all they will be taken from the library rather than copied
+out of it.
+
+
+Specifications
+--------------
+
+This library implements publicly published standards. No non-public interface
+specification for any particular card is reproduced here, and no card-specific
+identifier, key reference or status word reinterpretation appears anywhere in
+this repository — including in the guard that enforces it, which forbids the
+SHAPE of card knowledge rather than a list of values. See
+tools/no-card-constants.sh, which enforces this over both the working tree and
+the full commit history.
