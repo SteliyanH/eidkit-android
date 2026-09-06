@@ -1,0 +1,35 @@
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+indent_style = space
+indent_size = 4
+trim_trailing_whitespace = true
+
+[*.{kt,kts}]
+max_line_length = 120
+ktlint_code_style = intellij_idea
+
+# ── Two ktlint rules are disabled, and both for the same reason ────────────
+#
+# docs/API-NAMES.md rule 3 makes enum entry names and namespace member names
+# IDENTICAL across Swift and Kotlin, in lowerCamelCase. Kotlin convention is
+# SCREAMING_SNAKE_CASE for both, and ktlint enforces it. EIDKit does not follow
+# it: a name that differs between platforms is a name someone will mistranslate,
+# and the whole reason this library exists is that two implementations of one
+# protocol drifted apart.
+#
+# These are the only two rules disabled, and each is disabled globally rather
+# than suppressed per site, because per-site suppressions would have to be added
+# to every future mirrored type and one forgotten suppression would read as a
+# deliberate divergence.
+ktlint_standard_enum-entry-name-case = disabled
+ktlint_standard_property-naming = disabled
+
+[*.{json,yml,yaml}]
+indent_size = 2
+
+[*.md]
+trim_trailing_whitespace = false

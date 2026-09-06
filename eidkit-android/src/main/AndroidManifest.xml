@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    EIDKit declares NO permissions and NO features.
+
+    THE HOST OWNS THE READER SESSION (docs/API-NAMES.md §2.1). android.permission.NFC,
+    the USB host feature and every intent filter belong to the application that
+    owns the Activity, not to a library that is handed an already-open handle.
+    A library that declared them would silently widen the permission set of
+    every application that depends on it.
+-->
+<manifest />

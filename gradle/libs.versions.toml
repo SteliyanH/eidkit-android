@@ -1,0 +1,34 @@
+[versions]
+# Matched to the toolchain the predecessor Android application already builds
+# with, so a reviewer moving between the two repositories meets one Gradle,
+# one AGP and one Kotlin.
+agp = "9.3.2"
+kotlin = "2.4.10"
+ktlint-plugin = "14.2.0"
+
+compileSdk = "37"
+# NFC IsoDep and USB host are both available from API 21; 24 is the floor the
+# predecessor application uses and there is no stated reason to raise it.
+minSdk = "24"
+targetSdk = "37"
+
+# BouncyCastle is SETTLED for this platform (war-council.yaml). It is the only
+# provider that ships Brainpool curves in pure Java, which BSI TR-03110 makes
+# the default domain-parameter family for PACE. No JNI, no per-ABI packaging.
+bouncycastle = "1.85.2"
+bouncycastle-pkix = "1.85"
+
+coroutines = "1.11.0"
+junit = "4.13.2"
+
+[libraries]
+bouncycastle-prov = { group = "org.bouncycastle", name = "bcprov-jdk18on", version.ref = "bouncycastle" }
+bouncycastle-pkix = { group = "org.bouncycastle", name = "bcpkix-jdk18on", version.ref = "bouncycastle-pkix" }
+kotlinx-coroutines-core = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-core", version.ref = "coroutines" }
+kotlinx-coroutines-test = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-test", version.ref = "coroutines" }
+junit = { group = "junit", name = "junit", version.ref = "junit" }
+
+[plugins]
+android-library = { id = "com.android.library", version.ref = "agp" }
+kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }
+ktlint = { id = "org.jlleitschuh.gradle.ktlint", version.ref = "ktlint-plugin" }
