@@ -6,6 +6,7 @@ package io.github.eidkit.session
 import io.github.eidkit.core.StatusWord
 import io.github.eidkit.profile.CardProfile
 import io.github.eidkit.profile.ProfileCredential
+import io.github.eidkit.profile.ProfileError
 import io.github.eidkit.profile.ProfileFile
 import io.github.eidkit.profile.StatusWordMapping
 import io.github.eidkit.profile.StatusWordPattern
@@ -89,6 +90,49 @@ public class CardSession(public val profile: CardProfile, private val chain: Car
         chain.secureMessaging.install(secureMessaging)
     }
 
+    // ── Credentials established in THIS session ──────────────────────────
+
+    private val established = mutableListOf<String>()
+
+    /**
+     * The credentials PACE has established during this session, in the order
+     * they were established.
+     *
+     * IT IS SESSION STATE, AND THAT IS WHY A `CardSession` IS NOT REUSABLE. It
+     * describes ONE authenticated session with ONE card; carrying it across
+     * cards would let an operation run on a card that never presented the
+     * credential the operation requires. A snapshot is handed out for the reason
+     * everything else here hands out snapshots.
+     */
+    public val establishedCredentials: List<String> get() = established.toList()
+
+    /** Records that a credential has been established. Called by the PACE native operation. */
+    internal fun markCredentialEstablished(name: String) {
+        established.add(name)
+    }
+
+    /**
+     * Refuses an operation whose preconditions are not met, BEFORE any of its
+     * steps runs.
+     *
+     * Requirements are written `pace:<credential>` in the profile. The failure
+     * names the operation and the requirement, because "which credential" and
+     * "which operation wanted it" are two different things a host has to tell
+     * apart to prompt for the right thing.
+     *
+     * @throws io.github.eidkit.profile.ProfileError.RequiredCapabilityMissing
+     */
+    internal fun requireCredentials(requirements: List<String>, operation: String) {
+        for (requirement in requirements) {
+            val credential = requirement.removePrefix(REQUIREMENT_PREFIX)
+            if (credential !in established) {
+                throw ProfileError.RequiredCapabilityMissing(
+                    "operation '$operation' requires $requirement, which has not been established",
+                )
+            }
+        }
+    }
+
     // ── Commands, one per ISO instruction ────────────────────────────────
     // The step interpreter calls exactly these, and the profile decides which,
     // with what arguments, in what order.
@@ -131,4 +175,9 @@ public class CardSession(public val profile: CardProfile, private val chain: Car
 
     /** Maps a status word through the profile's table. Null means success. */
     internal fun error(statusWord: StatusWord) = profile.statusWords.error(statusWord)
+
+    private companion object {
+        /** Operation preconditions are written `pace:<credential>` in the profile. */
+        const val REQUIREMENT_PREFIX = "pace:"
+    }
 }

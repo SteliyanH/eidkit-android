@@ -6,7 +6,8 @@ is the failure mode the contract exists to prevent. What lives here is the
 **ledger** — one row per contract type, saying whether this platform has it, and
 in what state.
 
-**Last verified against the source tree:** 2026-09-07.
+**Last verified against the source tree:** 2026-09-07 (transport and profile
+layers landed; the crypto half is still stubbed).
 **Contract revision covered:** the 2026-09-07 revision of the iOS document,
 including §1.1 (thread safety), §2.1 (the host owns the reader session) and §2.2
 (`CardSessionStatus` is two cases).
@@ -37,16 +38,16 @@ predecessor plus known-answer vectors from the published specification.
 | `CardTransportCapabilities` | **present** | `transport/CardTransport.kt` |
 | `CardTransportWrapper` | **present** | `transport/CardTransport.kt` |
 | `CardTransportChain` | **present** | `transport/CardTransportChain.kt` — assembly order is pinned by `NotYetPortedTest` |
-| `ExtendedLengthAdapter` | stub | `transport/wrappers/` |
-| `GetResponseWrapper` | stub | `transport/wrappers/` — the bound is present as `defaultMaxExchanges` |
-| `WrongLengthRetryWrapper` | stub | `transport/wrappers/` |
+| `ExtendedLengthAdapter` | **present** | `transport/wrappers/` — refuses an overlong body, clamps an extended Le on a short-only link |
+| `GetResponseWrapper` | **present** | `transport/wrappers/` — the 61xx chain, BOUNDED by `maxExchanges`, overridable per instance |
+| `WrongLengthRetryWrapper` | **present** | `transport/wrappers/` — 6Cxx, retried EXACTLY once |
 | `SecureMessagingWrapper` | **present** (guard), stub (`transceive`) | Lock, `install`, `remove`, `isEstablished` are real. |
-| `RecordingWrapper` | **present** (state), stub (`transceive`) | Guarded mutation and snapshot `transcript` are real. |
-| `LoggingWrapper` | stub | |
-| `ReplayTransport` | **present** (cursor), stub (`transceive`) | Cursor is claimed and advanced as one step. |
+| `RecordingWrapper` | **present** | Guarded mutation, snapshot `transcript`, and a failed exchange is not recorded. |
+| `LoggingWrapper` | **present** | Header, two lengths and status word. Never a body. |
+| `ReplayTransport` | **present** | Cursor claimed and advanced as one step, before the divergence check. |
 | `TranscriptEntry` | **present** | Arrays copied in and out. |
-| `CommandAPDU` | stub (codec) | Fields and `rawEncoding` are real; `serialize` / `fromRawEncoding` are not. |
-| `ResponseAPDU` | stub (codec) | Same. |
+| `CommandAPDU` | **present** | Codec for all seven ISO cases; an empty body normalises to absent, as CoreNFC does. |
+| `ResponseAPDU` | **present** | Same. |
 | `StatusWord` | **present** | |
 | `NFCCardTransport` | **present** (capabilities), stub (`transceive`) | `eidkit-android`. Carries assertion 1 of 2. |
 | `CCIDCardTransport` | stub | `eidkit-android`. Android-only; not on the iOS surface. |
@@ -81,7 +82,7 @@ pins it.
 | `CardConnection` | **present** | `session/CardConnection.kt` |
 | `DirectCardConnection` | **present** | Lock, boolean, snapshot statuses. The whole mechanism. |
 | `CardSessionStatus` | **present** — exactly two cases | Pinned by `MirroredNamesTest.cardSessionStatusHasExactlyTwoCases` |
-| `CardSession` | **present** (shape), stub (every command) | `session/CardSession.kt` |
+| `CardSession` | **present** (shape and credential state), stub (every command) | `session/CardSession.kt` |
 | `ChunkedReadPolicy` | **present** | Including `degrade()`, which Android previously lacked (§2.4 row 2) |
 | the eleven `CardSession` commands | stub | Real signatures, empty bodies |
 | the six-type reader-session seam | **deleted** | Not implemented, and must not be |
@@ -110,18 +111,18 @@ that is how a Kotlin caller receives a failure.
 
 | Contract name | Status |
 |---|---|
-| `CardProfile` and all ten members | **present** (shape), stub (`validate`) |
-| `CardProfileLoader.load(data)` | stub |
+| `CardProfile` and all ten members | **present** |
+| `CardProfileLoader.load(data)` | **present** |
 | `CardProfileLoader.load(stream)` | **present** — divergence 2, the assets-are-streams one |
 | `CardProfileLoader.template()` | **present** — resource path pinned by `SharedArtefactParityTest` |
 | `ProfileFile`, `ProfileCredential`, `ProfileKey`, `ProfileKeySlot`, `ProfileOperation`, `ProfileStep` | **present** |
 | `ProfileValue`, `RuntimeValue`, `OperationContext`, `NativeOperation` | **present** |
 | `ProfileStepKind`, `FileSelectionMode`, `CredentialKind`, `CardKeyType` | **present** — wire values pinned by `MirroredNamesTest` |
-| `StatusWordPattern` | **present** (`parse`), stub (`matches`) |
+| `StatusWordPattern` | **present** |
 | `StatusWordMapping` | **present** |
-| `StatusWordTable` | **present** (`isoDefaults`), stub (assembly and lookup) |
-| `StepInterpreter` | **present** (registration), stub (`run`) |
-| `JSONCursor`, `JSONValue` | not yet ported — **internal on both platforms**, never API |
+| `StatusWordTable` | **present** — `includeISODefaults = false` builds a table that knows ONLY what it was given |
+| `StepInterpreter` | **present** — `run` dispatches every step kind; the card-touching ones reach `CardSession` stubs |
+| `JSONCursor`, `JSONValue` | **present** — **internal on both platforms**, never API. This platform also owns the PARSER: `eidkit-core` may not import `android.*`, so `org.json` is unavailable and the JDK ships none. |
 
 `CardKeyType` carries no byte value, and `MirroredNamesTest.cardKeyTypeCarriesNoByteValue`
 asserts it by enumerating the type's fields — because the predecessors put the
@@ -232,5 +233,7 @@ the contract:
 * **`NFCCardTransport` and `CCIDCardTransport` are unreachable from any JVM
   test**, exactly as `NFCCardTransport` is on iOS. That is why they are alone in
   a separate module and why they are as thin as they are.
-* **Nineteen tests.** The iOS twin has 236. This is a scaffold, and the number is
-  the honest measure of it.
+* **One hundred and forty-five tests**, up from nineteen. The iOS twin has 238.
+  The gap is now the crypto half — PACE, secure messaging, the certificate
+  reader and the card session's own commands — which waits on the known-answer
+  vector corpus. The number is still the honest measure.

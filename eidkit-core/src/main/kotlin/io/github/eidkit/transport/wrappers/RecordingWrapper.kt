@@ -3,6 +3,7 @@
  */
 package io.github.eidkit.transport.wrappers
 
+import io.github.eidkit.core.TransportError
 import io.github.eidkit.transport.CardTransport
 import io.github.eidkit.transport.CardTransportCapabilities
 import io.github.eidkit.transport.CardTransportWrapper
@@ -62,8 +63,24 @@ public class RecordingWrapper(override val base: CardTransport) : CardTransportW
     /** Appends under the lock. Called by [transceive] once the exchange returns. */
     internal fun record(entry: TranscriptEntry): Unit = lock.withLock { entries.add(entry) }
 
-    override suspend fun transceive(command: CommandAPDU): ResponseAPDU =
-        TODO("Wave 2 — recording lands with the APDU codec that produces the bytes it records")
+    /**
+     * Records the exchange AFTER it succeeds.
+     *
+     * A failed exchange is not recorded, and that is the definition of a
+     * transcript rather than an oversight: a transcript is what
+     * [ReplayTransport] replays, and an entry with no response is one it could
+     * not answer. The failure propagates unchanged.
+     *
+     * THE BYTES ARE SERIALISED BEFORE THE LOCK IS TAKEN. [CommandAPDU.serialize]
+     * can throw, and a throwing call under a lock is a thing to avoid when it
+     * costs nothing to avoid it. The recorded bytes are identical either way.
+     */
+    override suspend fun transceive(command: CommandAPDU): ResponseAPDU {
+        val response = base.transceive(command)
+        val entry = TranscriptEntry(command.serialize(), response.rawEncoding)
+        record(entry)
+        return response
+    }
 }
 
 /**
@@ -82,13 +99,38 @@ public class ReplayTransport(transcript: List<TranscriptEntry>, override val cap
     private val lock = ReentrantLock()
     private var cursor = 0
 
-    /** Claims and advances in one step, under the lock. */
-    internal fun claimNext(): TranscriptEntry? = lock.withLock {
-        entries.getOrNull(cursor)?.also { cursor += 1 }
+    /**
+     * Claims the next entry and advances the cursor, under the lock, as ONE
+     * step. The index is claimed with the entry rather than read back
+     * afterwards, because reading it back would be a second lock acquisition
+     * and a second answer.
+     */
+    internal fun claimNext(): IndexedValue<TranscriptEntry>? = lock.withLock {
+        entries.getOrNull(cursor)?.let { IndexedValue(cursor, it) }?.also { cursor += 1 }
     }
 
     public val remaining: Int get() = lock.withLock { entries.size - cursor }
 
-    override suspend fun transceive(command: CommandAPDU): ResponseAPDU =
-        TODO("Wave 2 — replay lands with the APDU codec it compares bytes with")
+    /**
+     * Answers from the transcript, and refuses to answer anything else.
+     *
+     * THE CURSOR ADVANCES BEFORE THE DIVERGENCE CHECK, deliberately and exactly
+     * as the twin does. A replay that has diverged is over; leaving the cursor
+     * where it was would let a caller retry the same position forever and would
+     * make a diverging test hang instead of fail.
+     *
+     * @throws io.github.eidkit.core.TransportError.NotConnected when the
+     *   transcript is exhausted — the closest thing a recording has to a card
+     *   that is no longer there.
+     * @throws io.github.eidkit.core.TransportError.MalformedCommand when the
+     *   command does not match the one recorded at this position.
+     */
+    override suspend fun transceive(command: CommandAPDU): ResponseAPDU {
+        val claimed = claimNext() ?: throw TransportError.NotConnected
+        val encoded = command.serialize()
+        if (!encoded.contentEquals(claimed.value.command)) {
+            throw TransportError.MalformedCommand("transcript divergence at exchange ${claimed.index}")
+        }
+        return ResponseAPDU.fromRawEncoding(claimed.value.response)
+    }
 }

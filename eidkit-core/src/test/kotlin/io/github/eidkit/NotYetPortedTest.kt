@@ -5,12 +5,14 @@ package io.github.eidkit
 
 import io.github.eidkit.certificates.CardCertificate
 import io.github.eidkit.profile.CardProfileLoader
+import io.github.eidkit.session.CardSession
 import io.github.eidkit.transport.CardTransport
 import io.github.eidkit.transport.CardTransportCapabilities
 import io.github.eidkit.transport.CardTransportChain
 import io.github.eidkit.transport.CommandAPDU
 import io.github.eidkit.transport.ResponseAPDU
 import io.github.eidkit.transport.wrappers.RecordingWrapper
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -35,6 +37,11 @@ class NotYetPortedTest {
         override suspend fun transceive(command: CommandAPDU): ResponseAPDU = error("unreachable")
     }
 
+    private fun session() = CardSession(
+        CardProfileLoader.template(),
+        CardTransportChain(NoTransport, recording = false, logging = false),
+    )
+
     private fun assertNotImplemented(name: String, body: () -> Unit) {
         try {
             body()
@@ -44,22 +51,37 @@ class NotYetPortedTest {
         }
     }
 
+    /**
+     * THE CARD SESSION'S COMMANDS ARE THE NEXT WAVE, AND THE TRANSPORT BELOW
+     * THEM IS NOT. The APDU codec, the five decorator wrappers, the profile
+     * loader, the status word table and the step interpreter are implemented and
+     * have their own suites; what is still absent is everything that needs the
+     * known-answer vectors — the card session's commands, PACE, secure messaging
+     * and the certificate reader.
+     */
     @Test
-    fun theApduCodecIsNotYetPorted() {
-        assertNotImplemented("CommandAPDU.serialize") {
-            CommandAPDU(0, 0, 0, 0).serialize()
+    fun theCardSessionCommandsAreNotYetPorted() {
+        assertNotImplemented("CardSession.readBinary") {
+            runBlocking { session().readBinary() }
         }
-        assertNotImplemented("CommandAPDU.fromRawEncoding") {
-            CommandAPDU.fromRawEncoding(byteArrayOf(0, 0, 0, 0))
-        }
-        assertNotImplemented("ResponseAPDU.fromRawEncoding") {
-            ResponseAPDU.fromRawEncoding(byteArrayOf(0, 0))
+        assertNotImplemented("CardSession.transmit") {
+            runBlocking { session().transmit(CommandAPDU(0, 0, 0, 0)) }
         }
     }
 
+    /**
+     * The secure messaging stage is present, inert and NOT yet able to carry an
+     * exchange. It is the reason the wrapper suite assembles its stack by hand
+     * rather than through `CardTransportChain`.
+     */
     @Test
-    fun theProfileLoaderIsNotYetPorted() {
-        assertNotImplemented("CardProfileLoader.load") { CardProfileLoader.load(ByteArray(0)) }
+    fun secureMessagingIsNotYetPorted() {
+        assertNotImplemented("SecureMessagingWrapper.transceive") {
+            runBlocking {
+                CardTransportChain(NoTransport, recording = false, logging = false)
+                    .transport.transceive(CommandAPDU(0, 0, 0, 0))
+            }
+        }
     }
 
     @Test

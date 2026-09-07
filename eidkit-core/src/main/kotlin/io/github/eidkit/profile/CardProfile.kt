@@ -132,8 +132,30 @@ public class CardProfile(
     public val isTemplate: Boolean
         get() = files.isEmpty() && credentials.isEmpty() && keys.isEmpty() && operations.isEmpty()
 
-    /** @throws ProfileError.UndefinedOperation if any name is not defined. */
-    public fun validate(requiringOperations: List<String>): Unit = TODO("Wave 2 — validation lands with the loader")
+    /**
+     * Asserts that this profile provides the operations the host needs.
+     *
+     * CALL IT AT START-UP. It turns "the profile shipped is the empty template"
+     * or "somebody deleted the signing operation" into a launch-time failure
+     * instead of a failure with a card held against the phone. It is also what
+     * lets emptiness be legal at load: the template is well formed, and this is
+     * where being empty stops being acceptable.
+     *
+     * IT RAISES `RequiredCapabilityMissing`, NOT `UndefinedOperation`. The two
+     * say different things — "this host cannot work with this profile" against
+     * "something asked for an operation by name and it is not there" — and the
+     * twin distinguishes them at exactly this line.
+     *
+     * @throws ProfileError.RequiredCapabilityMissing naming the first operation
+     *   the profile does not provide.
+     */
+    public fun validate(requiringOperations: List<String>) {
+        for (name in requiringOperations) {
+            if (name !in operations) {
+                throw ProfileError.RequiredCapabilityMissing(name)
+            }
+        }
+    }
 
     /** @throws ProfileError.UndefinedOperation */
     public fun operation(named: String): ProfileOperation =

@@ -34,3 +34,35 @@ keyReferenceBinding|Schema/card-profile.schema.json|BE|Two hex-looking character
 keyReferenceBinding|eidkit-core/src/test/kotlin/io/github/eidkit/MirroredNamesTest.kt|EC|The wire string "ec" — the NAME of a key TYPE, which is quoted two-character hex by coincidence. CardKeyType deliberately carries no reference byte at all; the test on that line asserts exactly that.
 unexplainedByteRun|eidkit-core/src/test/kotlin/io/github/eidkit/SharedArtefactParityTest.kt|7635D5E80BBC57409833C8AFB98BE0086E1ABE8272320E222E287A4BB37C2839|SHA-256 of Schema/card-profile.schema.json, taken from eidkit-ios. A 32-byte digest, not a card constant; it is the anti-drift control for a shared artefact.
 unexplainedByteRun|eidkit-core/src/test/kotlin/io/github/eidkit/SharedArtefactParityTest.kt|D30DD79FC65F97FC9FB70AB39BE2E42F1B7C00C776F42C62824A78C3B09D03BC|SHA-256 of the shipped empty template profile, taken from eidkit-ios. Same reason.
+
+# ── The profile fixture ───────────────────────────────────────────────────
+# Six. Every one of them is a value INVENTED for
+# eidkit-core/src/test/kotlin/io/github/eidkit/TestSupport.kt, in a profile for
+# a card that does not exist, and none appears anywhere else in this
+# repository. They are here rather than behind a `spec-cite` marker because a
+# citation must name a published clause and these cite nothing — they are made
+# up. A card profile IS a bag of file identifiers and key references, so a
+# fixture that exercises the loader cannot avoid having some; the entries below
+# are the price of testing the parser at all, and they are deliberately few and
+# deliberately specific so that a reviewer can check each one by looking at the
+# line it names.
+#
+# The fixture uses ONE multi-byte identifier and single-byte values everywhere
+# else, so that this list stays short enough to read. A seventh entry appearing
+# here is a question to ask, not a line to add.
+
+unexplainedByteRun|eidkit-core/src/test/kotlin/io/github/eidkit/TestSupport.kt|FA11|An invented two-byte file identifier in the fictional example profile. It exists so the loader's hexadecimal parsing is exercised on more than one byte; no card is known to use it and nothing outside that fixture refers to it.
+unexplainedByteRun|eidkit-core/src/test/kotlin/io/github/eidkit/TestSupport.kt|6F01|An invented status word that the fictional profile gives a name of its own, proving the profile-defined mapping mechanism works. The MECHANISM is the library's; the meaning is the profile's, and this one belongs to no card.
+keyReferenceBinding|eidkit-core/src/test/kotlin/io/github/eidkit/TestSupport.kt|06F1|The fictional profile's first credential: an invented reference F1 and a length of 6. The rule fires because the line binds a keyRef to a byte, which is exactly what a credential entry does and exactly what the fixture is testing the parsing of.
+keyReferenceBinding|eidkit-core/src/test/kotlin/io/github/eidkit/TestSupport.kt|06F2|The fictional profile's second credential: invented reference F2, length 6. Same reason as the entry above.
+keyReferenceBinding|eidkit-core/src/test/kotlin/io/github/eidkit/TestSupport.kt|08F3|The fictional profile's third credential: invented reference F3, length 8. Same reason as the entry above.
+keyReferenceBinding|eidkit-core/src/test/kotlin/io/github/eidkit/TestSupport.kt|2941A1|The fictional profile's MSE step: invented parameters 41 and A1 beside a keyRef that is a REFERENCE rather than a value, written as $keys.signing.ref. The step names no byte of its own; the two parameters are what the rule saw.
+
+# ── The key TYPE name, which is two hex characters by coincidence ─────────
+# Same finding as the MirroredNamesTest entry above, in the two suites that
+# also name the key type. `CardKeyType.ec` is the WIRE STRING "ec" — the name
+# of a key type, carrying no reference byte at all, which is the property
+# MirroredNamesTest.cardKeyTypeCarriesNoByteValue asserts. The rule fires
+# because the line mentions a key type and "ec" reads as a byte.
+keyReferenceBinding|eidkit-core/src/test/kotlin/io/github/eidkit/InterpreterTest.kt|EC|The wire string "ec" — the NAME of a key TYPE, which is two-character hex by coincidence. The tests on those lines assert that the REFERENCE comes from the profile and the SLOT from the caller, which is the opposite of a compiled-in key reference.
+keyReferenceBinding|eidkit-core/src/test/kotlin/io/github/eidkit/ProfileLoaderTest.kt|EC|The wire string "ec" — the NAME of a key TYPE, as above. The lines that match are asserting which key slots a fictional profile declares.
