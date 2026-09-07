@@ -52,12 +52,13 @@ class NotYetPortedTest {
     }
 
     /**
-     * THE CARD SESSION'S COMMANDS ARE THE NEXT WAVE, AND THE TRANSPORT BELOW
-     * THEM IS NOT. The APDU codec, the five decorator wrappers, the profile
-     * loader, the status word table and the step interpreter are implemented and
-     * have their own suites; what is still absent is everything that needs the
-     * known-answer vectors — the card session's commands, PACE, secure messaging
-     * and the certificate reader.
+     * THE CARD SESSION'S COMMANDS ARE THE NEXT WAVE, AND THE CRYPTOGRAPHIC HALF
+     * IS NO LONGER PART OF IT. The APDU codec, the five decorator wrappers, the
+     * profile loader, the status word table, the step interpreter, the block
+     * ciphers, the two checksums, the key derivation and secure messaging are
+     * implemented and have their own suites. What is still absent is the wiring:
+     * the card session's own commands, which need a profile and a card rather
+     * than a vector.
      */
     @Test
     fun theCardSessionCommandsAreNotYetPorted() {
@@ -70,17 +71,27 @@ class NotYetPortedTest {
     }
 
     /**
-     * The secure messaging stage is present, inert and NOT yet able to carry an
-     * exchange. It is the reason the wrapper suite assembles its stack by hand
-     * rather than through `CardTransportChain`.
+     * SECURE MESSAGING IS PORTED, AND THIS IS THE LINE THAT USED TO SAY
+     * OTHERWISE.
+     *
+     * `SecureMessagingWrapper.transceive` now protects and unprotects, and it is
+     * checked against the published ICAO Appendix D transcript in
+     * `SpecSecureMessagingVectorTest`. What remains asserted here is the
+     * property that outlives the port: the stage is INERT until PACE installs
+     * keys, so a command sent before then reaches the link untouched rather than
+     * failing or being silently dropped.
      */
     @Test
-    fun secureMessagingIsNotYetPorted() {
-        assertNotImplemented("SecureMessagingWrapper.transceive") {
-            runBlocking {
-                CardTransportChain(NoTransport, recording = false, logging = false)
-                    .transport.transceive(CommandAPDU(0, 0, 0, 0))
-            }
+    fun secureMessagingIsPortedAndInertUntilInstalled() {
+        val chain = CardTransportChain(NoTransport, recording = false, logging = false)
+        assertTrue("the stage starts inert", !chain.secureMessaging.isEstablished)
+        // Reaching the base transport is what "inert" means; NoTransport is the
+        // proof it got there, because it is the only thing that can raise this.
+        try {
+            runBlocking { chain.transport.transceive(CommandAPDU(0, 0, 0, 0)) }
+            throw AssertionError("the command did not reach the base transport")
+        } catch (expected: IllegalStateException) {
+            assertTrue(expected.message.orEmpty().isNotEmpty())
         }
     }
 

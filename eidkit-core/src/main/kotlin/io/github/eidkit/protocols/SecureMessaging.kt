@@ -3,9 +3,25 @@
  */
 package io.github.eidkit.protocols
 
+import io.github.eidkit.core.AES_BLOCK_SIZE
 import io.github.eidkit.core.CardError
+import io.github.eidkit.core.DES_BLOCK_SIZE
+import io.github.eidkit.core.Log
+import io.github.eidkit.core.aesDecrypt
+import io.github.eidkit.core.aesECBEncrypt
+import io.github.eidkit.core.aesEncrypt
+import io.github.eidkit.core.asn1Length
 import io.github.eidkit.core.calcHash
+import io.github.eidkit.core.constantTimeEquals
+import io.github.eidkit.core.debug
+import io.github.eidkit.core.error
 import io.github.eidkit.core.hashAlgorithm
+import io.github.eidkit.core.mac
+import io.github.eidkit.core.pad
+import io.github.eidkit.core.tripleDESDecrypt
+import io.github.eidkit.core.tripleDESEncrypt
+import io.github.eidkit.core.unpad
+import io.github.eidkit.core.wrapDO
 import io.github.eidkit.transport.CommandAPDU
 import io.github.eidkit.transport.ResponseAPDU
 
@@ -359,8 +375,53 @@ public class SecureMessagingSessionKeyGenerator {
 }
 
 /**
- * The stateful cipher that protects every command and unprotects every response
- * once PACE has succeeded.
+ * ICAO 9303 secure messaging: protecting a command APDU and unprotecting the
+ * response.
+ *
+ * spec-cite ICAO Doc 9303 part 11 9.8 — secure messaging. The data object tags
+ * DO'87', DO'97', DO'99' and DO'8E' are the standard's and are identical for
+ * every card in the world.
+ *
+ * WRITTEN FROM §9.8's OWN ORDER — increment the counter, mask and pad the
+ * header, build DO'87', build DO'97', compute the checksum over the
+ * concatenation, assemble — and each step names the clause it performs.
+ *
+ * ## THE FIVE DEFECTS OF THE TWIN'S REWRITE THAT LIVE IN THIS FILE
+ *
+ * Every one of them was invisible while the code "worked", and each is answered
+ * at the code that answers it:
+ *
+ *  * **4.** DO'97' built from the LAST OCTET of Le, against ISO/IEC 7816-4 5.1.
+ *    spec-cite ISO/IEC 7816-4 5.1 — a read of 1024 asked the card for 256, and
+ *    the checksum covered a description of a command that had not been sent.
+ *    See [encodedExpectedLength].
+ *  * **5.** the short/extended length form chosen from Le ALONE, so a protected
+ *    command carrying more than about 247 octets of data got a short Lc into
+ *    which two octets were written — bytes that do not parse as an APDU. See
+ *    [assembleProtectedCommand].
+ *  * **6.** an Le of zero read as "no Le", dropping the DO'97' that §9.8.4 makes
+ *    mandatory when Le is present. spec-cite ISO/IEC 7816-4 5.1 — 0x00 means
+ *    256. See [expectedResponseLength].
+ *  * **9, second half.** the send sequence counter stored eight octets wide
+ *    under AES, where §9.8.7 requires SIXTEEN, so it WRAPPED instead of
+ *    carrying. The counter feeds both checksum inputs and both AES
+ *    initialisation vectors — seven sites in all — so a wrap repeats every
+ *    vector and every checksum input from the start of the session, which is the
+ *    one failure a counter exists to prevent. See [counterWidth] and
+ *    [incrementedCounter].
+ *  * the truncation side of the checksum comparison: the predecessor truncated
+ *    the CARD'S checksum and compared it against itself, so under AES — where
+ *    the CMAC is sixteen octets and that branch always ran — response integrity
+ *    was never verified at all. See [unprotect].
+ *
+ * ## THE SECURITY PROPERTIES THAT MUST NOT BE TRADED FOR TIDINESS
+ *
+ *  * no successful response leaves [unprotect] unverified — every malformed path
+ *    throws instead of returning a synthesised status word,
+ *  * the DO'8E' length is checked as a FORMAT rule before any comparison,
+ *  * the comparison is constant-time, over the card's checksum and a locally
+ *    computed one, and it is the LOCAL value that is truncated,
+ *  * the counter is stored at its cipher's width and carries.
  *
  * ## THIS TYPE MUST NOT CLAIM TO BE SHAREABLE, ON EITHER PLATFORM
  *
@@ -372,32 +433,567 @@ public class SecureMessagingSessionKeyGenerator {
  * the guarantee.** So it does not, and the assertion lands one level up, on
  * `SecureMessagingWrapper`, which is what actually carries it across a boundary.
  *
- * ## THE TIMING ORACLE THIS PORT MUST CLOSE
+ * **`ByteArray` is mutable.** Both session keys and the counter are copied on the
+ * way in, so a caller that reuses the buffer it passed cannot change the key a
+ * live session is running under; and [sendSequenceCounter] copies on the way out.
  *
- * The predecessor's `checkMac` compares with `ByteArray.contentEquals`, which
- * returns on the first differing byte. The checksum it compares is chosen by
- * whoever controls the contactless link. Use
- * `io.github.eidkit.core.constantTimeEquals` here.
- *
- * The predecessor's `checkMac` is otherwise CORRECT and was the reference for
- * the iOS fix: it sliced the COMPUTED checksum where iOS sliced the card's.
- *
- * DERIVED FROM AndyQ/NFCPassportReader — see NOTICE.
+ * DERIVED FROM AndyQ/NFCPassportReader — see NOTICE. Attribution is retained
+ * conservatively: this file's history contains derived code, and reimplementing
+ * it does not retroactively clear the record.
  *
  * @throws CardError
  */
-public class SecureMessaging internal constructor() {
+public class SecureMessaging(
+    private val algorithm: SecureMessagingAlgorithm,
+    ksenc: ByteArray,
+    ksmac: ByteArray,
+    ssc: ByteArray,
+) {
+    private val ksenc: ByteArray = ksenc.copyOf()
+    private val ksmac: ByteArray = ksmac.copyOf()
+    private var ssc: ByteArray = normalised(ssc, algorithm)
 
     /**
-     * DELIBERATELY UNTYPED (docs/API-NAMES.md §3.1). Every failure it raises
-     * itself is a `CardError`, but its last statement re-encodes through the
-     * APDU codec, which raises `TransportError`. Widening would rewrap it.
-     * [unprotect] IS typed, because it raises nothing but `CardError`.
+     * The cipher's block length, which is also the padding boundary.
+     *
+     * spec-cite ICAO Doc 9303 part 11 9.8.6.1 — eight octets for Triple-DES,
+     * sixteen for AES.
      */
-    public fun protect(apdu: CommandAPDU): CommandAPDU =
-        TODO("Wave 3 — secure messaging lands behind a byte-parity harness")
+    private val blockSize: Int =
+        if (algorithm == SecureMessagingAlgorithm.des) DES_BLOCK_SIZE else AES_BLOCK_SIZE
 
-    /** @throws CardError.SecureMessagingChecksumMismatch and the other SM cases. */
-    public fun unprotect(rapdu: ResponseAPDU): ResponseAPDU =
-        TODO("Wave 3 — secure messaging lands behind a byte-parity harness")
+    /**
+     * The counter as it currently stands, at its cipher's width.
+     *
+     * INTERNAL, AND IT EXISTS BECAUSE THE WIDTH IS OTHERWISE UNOBSERVABLE: a
+     * counter that wraps at the eighth octet and one that carries into the ninth
+     * produce identical bytes for the first 2^64 exchanges, so no test written
+     * against [protect] alone can tell them apart until the boundary. Copied out,
+     * because a caller holding the live array could rewrite a session's counter.
+     */
+    internal val sendSequenceCounter: ByteArray get() = ssc.copyOf()
+
+    // MARK: - Protecting a command
+
+    /**
+     * Protects a command APDU, following §9.8.5.1 in its own order.
+     *
+     * DELIBERATELY UNTYPED (docs/API-NAMES.md §3.1). Every failure it raises
+     * itself is a [CardError], but its last statement re-encodes through the APDU
+     * codec, which raises `TransportError`. Widening would rewrap it and change
+     * the value a caller catches. [unprotect] IS typed, because it raises nothing
+     * but [CardError].
+     */
+    public fun protect(apdu: CommandAPDU): CommandAPDU {
+        // Step 1 — §9.8.7. The counter advances before the command is built,
+        // because it is the first thing the checksum is computed over.
+        ssc = incrementedCounter()
+
+        // Step 2 — §9.8.5.1. Mask the class byte and pad the header.
+        val commandHeader = paddedCommandHeader(apdu)
+
+        // Step 3 — §9.8.4 and §9.8.6.1. DO'87' carries the enciphered command
+        // data and is present only when the command HAS a data field.
+        val commandData = apdu.data
+        val do87 = if (commandData != null) buildDO87(commandData) else ByteArray(0)
+
+        // Step 4 — §9.8.4. DO'97' carries the expected response length and is
+        // present only when the command has an Le field.
+        val expectedLength = expectedResponseLength(apdu)
+        val do97 = if (expectedLength != null) buildDO97(expectedLength) else ByteArray(0)
+
+        // Step 5 — §9.8.3. The checksum is over the send sequence counter
+        // followed by the padded header and the data objects, the whole
+        // concatenation padded again. Named M and N after the specification.
+        val m = commandHeader + do87 + do97
+        val n = pad(ssc + m, blockSize)
+        val do8e = buildDO8E(n)
+
+        // Step 6 — §9.8.5.1. Assemble.
+        val protectedAPDU = assembleProtectedCommand(
+            header = commandHeader,
+            objects = do87 + do97 + do8e,
+            expectedLength = expectedLength,
+        )
+        Log.secureMessaging.debug { "protected APDU is ${protectedAPDU.size} octets" }
+        return CommandAPDU.fromRawEncoding(protectedAPDU)
+    }
+
+    /**
+     * The command header, with secure messaging signalled in the class byte and
+     * the four octets padded to a block.
+     *
+     * spec-cite ICAO Doc 9303 part 11 9.8.5.1 — bits b4 and b3 of the class byte
+     * indicate secure messaging with a header that is authenticated, and the
+     * four-octet header is then padded with ISO/IEC 7816-4 padding method 2.
+     *
+     * THE MASK IS AN OR, NOT AN ASSIGNMENT. Bit b5 of the class byte is ISO/IEC
+     * 7816-4's command-chaining bit and belongs to the command, not to secure
+     * messaging. GENERAL AUTHENTICATE sets it on every step of PACE but the last,
+     * and overwriting the class byte would silently un-chain them.
+     */
+    private fun paddedCommandHeader(apdu: CommandAPDU): ByteArray = pad(
+        byteArrayOf(
+            (apdu.cla.toInt() or SECURE_MESSAGING_CLASS_BITS).toByte(),
+            apdu.ins,
+            apdu.p1,
+            apdu.p2,
+        ),
+        blockSize,
+    )
+
+    /**
+     * DO'87' — the enciphered command data.
+     *
+     * spec-cite ICAO Doc 9303 part 11 9.8.6.1 — the command data is padded with
+     * ISO/IEC 7816-4 padding method 2 and enciphered under KSenc: Triple-DES in
+     * CBC under a zero initialisation vector, or AES in CBC under a vector
+     * derived from the counter.
+     * spec-cite ICAO Doc 9303 part 11 9.8.4 — the value of DO'87' is the
+     * padding-content indicator 0x01 followed by the cryptogram.
+     *
+     * @throws CardError.SecureMessagingWrapFailed
+     */
+    private fun buildDO87(commandData: ByteArray): ByteArray {
+        val cryptogram = encipher(pad(commandData, blockSize))
+        // The cipher signals failure with an empty result. Building a data object
+        // around nothing would send the card a well-formed command with no
+        // command data in it, and the failure would surface as a status word from
+        // an operation that never happened.
+        if (cryptogram.isEmpty()) {
+            throw CardError.SecureMessagingWrapFailed("unable to encipher the command data")
+        }
+        // spec-cite ICAO Doc 9303 part 11 9.8.4 — the padding-content indicator
+        // that opens the value of DO'87'.
+        val value = byteArrayOf(PADDING_CONTENT_INDICATOR) + cryptogram
+        return wrapDO(TAG_DO87, value)
+    }
+
+    /**
+     * DO'97' — the expected response length.
+     *
+     * spec-cite ICAO Doc 9303 part 11 9.8.4 — DO'97' carries the Le field of the
+     * unprotected command.
+     */
+    private fun buildDO97(expectedLength: Int): ByteArray = wrapDO(TAG_DO97, encodedExpectedLength(expectedLength))
+
+    /**
+     * DO'8E' — the cryptographic checksum.
+     *
+     * spec-cite ICAO Doc 9303 part 11 9.8.3 — the checksum is computed with the
+     * algorithm the cipher implies and carried in DO'8E', truncated to eight
+     * octets.
+     *
+     * TRUNCATION IS ONLY VALID DOWNWARDS. A checksum shorter than eight octets
+     * means the MAC could not be computed; padding it out would MANUFACTURE a
+     * checksum, and sending one is worse than sending none.
+     *
+     * @throws CardError.SecureMessagingWrapFailed
+     */
+    private fun buildDO8E(authenticatedData: ByteArray): ByteArray {
+        val checksum = mac(algorithm, ksmac, authenticatedData)
+        if (checksum.size < CHECKSUM_LENGTH) {
+            throw CardError.SecureMessagingWrapFailed("unable to compute the command checksum")
+        }
+        return wrapDO(TAG_DO8E, checksum.copyOfRange(0, CHECKSUM_LENGTH))
+    }
+
+    /**
+     * The expected response length of the unprotected command, or null when it
+     * carries no Le field at all.
+     *
+     * DEFECT 6. spec-cite ISO/IEC 7816-4 5.1 — a short Le field of 0x00 means 256
+     * octets are expected, and an extended one of 0x0000 means 65536. **Zero is
+     * not "expect nothing"**; the encoding cannot express that, and a command
+     * that expects nothing simply has no Le field.
+     *
+     * The twin's predecessor tested `le > 0` and so treated an Le of zero as
+     * ABSENT, dropping DO'97' from a command that had asked for the maximum —
+     * and §9.8.4 makes DO'97' mandatory when Le is present. [CommandAPDU]
+     * deliberately reports a short-form `0x00` as 0 rather than 256, reproducing
+     * CoreNFC's own parse on the twin, so THIS is the layer that has to apply the
+     * ISO meaning.
+     *
+     * A NEGATIVE value is the twin's spelling of "no Le field"; here the codec
+     * uses `null` for that, and a negative is refused for the same reason.
+     */
+    private fun expectedResponseLength(apdu: CommandAPDU): Int? {
+        val le = apdu.le ?: return null
+        if (le < 0) return null
+        // spec-cite ISO/IEC 7816-4 5.1 — a short Le of zero means 256.
+        return if (le == 0) SHORT_FORM_MAXIMUM_LE else le
+    }
+
+    /**
+     * The Le value as DO'97' encodes it.
+     *
+     * DEFECT 4. spec-cite ISO/IEC 7816-4 5.1 — Le is one octet for 1…256, with
+     * 0x00 meaning 256, and two octets for larger values, with 0x0000 meaning
+     * 65536.
+     *
+     * spec-cite ISO/IEC 7816-4 5.1 — the twin's predecessor built DO'97' from the
+     * LAST OCTET of the length and special-cased only 256 and 65536, so any
+     * expected length between 257 and 65535 was silently truncated to its low
+     * octet: **a read of 1024 asked the card for 256, and the DO'97' the
+     * checksum covered did not describe the command that had been sent.** It is
+     * reachable through the public `CardSession.overrideChunkSize`.
+     *
+     * @throws CardError.SecureMessagingWrapFailed for a length no Le field can
+     *   express. A length that cannot be encoded is refused, never wrapped.
+     */
+    private fun encodedExpectedLength(expectedLength: Int): ByteArray {
+        // spec-cite ISO/IEC 7816-4 5.1 — the short and extended Le boundaries and
+        // their two "means the maximum" encodings, from the standard's length
+        // table and from no card.
+        return when {
+            expectedLength in 1 until SHORT_FORM_MAXIMUM_LE -> byteArrayOf(expectedLength.toByte())
+            expectedLength == SHORT_FORM_MAXIMUM_LE -> byteArrayOf(0)
+            expectedLength in (SHORT_FORM_MAXIMUM_LE + 1) until EXTENDED_FORM_MAXIMUM_LE ->
+                byteArrayOf((expectedLength shr Byte.SIZE_BITS).toByte(), expectedLength.toByte())
+            expectedLength == EXTENDED_FORM_MAXIMUM_LE -> byteArrayOf(0, 0)
+            else -> throw CardError.SecureMessagingWrapFailed(
+                "an expected length of $expectedLength cannot be encoded in an Le field",
+            )
+        }
+    }
+
+    /**
+     * Assembles the protected command APDU.
+     *
+     * spec-cite ICAO Doc 9303 part 11 9.8.5.1 — the protected command carries the
+     * masked header, the data objects as its data field, and an Le field. The
+     * protected command is ALWAYS a case 4 command: even a plain command that
+     * expected nothing back now expects DO'99' and DO'8E', so an Le field is
+     * always appended and set to the maximum the chosen form can express.
+     *
+     * DEFECT 5. spec-cite ISO/IEC 7816-4 5.1 — an APDU uses extended length
+     * fields when its data field exceeds 255 octets OR it expects more than 256
+     * octets back, and the two length fields cannot take different forms in one
+     * APDU. The twin's predecessor decided from the EXPECTED RESPONSE LENGTH
+     * alone — `le - 2 > 255` — and never looked at how long the data objects it
+     * had just built actually were, so a protected command whose data objects
+     * exceeded 255 octets got a SHORT Lc into which two octets were written: a
+     * malformed APDU, produced silently, for any command carrying more than about
+     * 247 octets of data without a large Le. That is reachable through the public
+     * `CardSession.performSecurityOperation`. Reading both also corrects an
+     * off-by-one: an expected length of exactly 257 needs the extended form and
+     * used to get the short.
+     *
+     * @throws CardError.SecureMessagingWrapFailed
+     */
+    private fun assembleProtectedCommand(header: ByteArray, objects: ByteArray, expectedLength: Int?): ByteArray {
+        val usesExtendedFields =
+            objects.size > SHORT_FORM_MAXIMUM_BODY || (expectedLength ?: 0) > SHORT_FORM_MAXIMUM_LE
+        if (objects.size > EXTENDED_FORM_MAXIMUM_BODY) {
+            throw CardError.SecureMessagingWrapFailed(
+                "the protected data field is ${objects.size} octets, which no Lc field can express",
+            )
+        }
+        val out = ArrayList<Byte>(HEADER_LENGTH + objects.size + EXTENDED_FIELD_WIDTH * 2)
+        for (index in 0 until HEADER_LENGTH) out.add(header[index])
+        if (usesExtendedFields) {
+            // spec-cite ISO/IEC 7816-4 5.1 — the extended Lc is a zero marker
+            // followed by two length octets, most significant first.
+            out.add(0)
+            out.add((objects.size shr Byte.SIZE_BITS).toByte())
+            out.add(objects.size.toByte())
+        } else {
+            out.add(objects.size.toByte())
+        }
+        objects.forEach(out::add)
+        // The Le field of the protected command: the maximum the chosen form can
+        // express, written as zero, which is what "as much as it can carry" is
+        // spelled as in both forms.
+        if (usesExtendedFields) {
+            out.add(0)
+            out.add(0)
+        } else {
+            out.add(0)
+        }
+        return out.toByteArray()
+    }
+
+    // MARK: - Unprotecting a response
+
+    /**
+     * Unprotects a response APDU, verifying its checksum BEFORE returning
+     * anything from it.
+     *
+     * spec-cite ICAO Doc 9303 part 11 9.8.5.2 — the protected response carries an
+     * optional DO'87', a mandatory DO'99' holding the processing status, and a
+     * mandatory DO'8E' holding the checksum over them.
+     *
+     * NO SUCCESSFUL RESPONSE LEAVES THIS METHOD UNVERIFIED, AND THAT IS THE WHOLE
+     * POINT OF THE THROWS. Two paths in the twin's predecessor returned a
+     * synthesised response on a malformed input and jumped clean over the
+     * verification: the length guard returned two octets of the BODY as a status
+     * word — with a DO'87' present those two octets are anywhere in the body, so
+     * the forged status word was attacker-chosen outright, and any operation
+     * whose result the caller reads from the status word could be faked — and the
+     * DO'99' tag check returned early, again unauthenticated. **Once secure
+     * messaging is established there is no such thing as a valid unauthenticated
+     * response.**
+     *
+     * @throws CardError.SecureMessagingChecksumMismatch,
+     *   CardError.SecureMessagingDataObjectMalformed,
+     *   CardError.SecureMessagingMissingMandatoryObject
+     */
+    public fun unprotect(rapdu: ResponseAPDU): ResponseAPDU {
+        ssc = incrementedCounter()
+
+        // A secure messaging error is reported in the clear, OUTSIDE the channel;
+        // pass it straight up rather than trying to verify it.
+        if (!rapdu.statusWord.isSuccess) {
+            return rapdu
+        }
+        val body = rapdu.rawEncoding
+
+        // DO'87' — present when the response returns data.
+        var do87 = ByteArray(0)
+        var cryptogram = ByteArray(0)
+        var offset = 0
+        if (body.isNotEmpty() && body[0] == TAG_DO87.toByte()) {
+            val (valueLength, lengthFieldSize) = try {
+                asn1Length(body, from = 1)
+            } catch (_: CardError.CannotDecodeASN1Length) {
+                throw CardError.SecureMessagingDataObjectMalformed(TAG_DO87)
+            }
+            offset = 1 + lengthFieldSize
+            if (offset >= body.size) {
+                throw CardError.SecureMessagingDataObjectMalformed(TAG_DO87)
+            }
+            // spec-cite ICAO Doc 9303 part 11 9.8.4 — the value of DO'87' begins
+            // with the padding-content indicator 0x01.
+            if (body[offset] != PADDING_CONTENT_INDICATOR) {
+                throw CardError.SecureMessagingDataObjectMalformed(TAG_DO87)
+            }
+            if (valueLength < 1 || offset + valueLength > body.size) {
+                throw CardError.SecureMessagingDataObjectMalformed(TAG_DO87)
+            }
+            do87 = body.copyOfRange(0, offset + valueLength)
+            cryptogram = body.copyOfRange(offset + 1, offset + valueLength)
+            offset += valueLength
+        }
+
+        // DO'99' — MANDATORY. Past the status-word guard above, secure messaging
+        // is established and the card reported success, so the response must
+        // carry both DO'99' and DO'8E'. The bound leaves at least one octet
+        // beyond DO'99' for the DO'8E' tag.
+        if (body.size < offset + DO99_LENGTH + 1) {
+            Log.secureMessaging.error("protected response is too short to carry DO'99' and DO'8E'")
+            throw CardError.SecureMessagingDataObjectMalformed(TAG_DO99)
+        }
+        val do99 = body.copyOfRange(offset, offset + DO99_LENGTH)
+        val sw1 = body[offset + 2]
+        val sw2 = body[offset + 3]
+        offset += DO99_LENGTH
+        // spec-cite ICAO Doc 9303 part 11 9.8.4 — DO'99' is the tag 0x99, a
+        // length of two, and the two status octets.
+        if (do99[0] != TAG_DO99.toByte() || do99[1] != STATUS_WORD_LENGTH.toByte()) {
+            Log.secureMessaging.error("malformed DO'99'")
+            throw CardError.SecureMessagingDataObjectMalformed(TAG_DO99)
+        }
+
+        // DO'8E' — MANDATORY.
+        if (body[offset] != TAG_DO8E.toByte()) {
+            throw CardError.SecureMessagingMissingMandatoryObject
+        }
+        if (offset + 2 > body.size) {
+            throw CardError.SecureMessagingDataObjectMalformed(TAG_DO8E)
+        }
+        val declaredLength = body[offset + 1].toInt() and 0xFF
+        // THE LENGTH IS PART OF THE FORMAT, NOT A CONSEQUENCE OF THE COMPARE.
+        // §9.8.3 makes the checksum eight octets, for the Triple-DES retail MAC
+        // and the truncated AES-CMAC alike. Relying on the constant-time
+        // comparison to reject a length mismatch as a side effect left the
+        // accepted set undefined — a full sixteen-octet CMAC was waved through —
+        // and meant no test could distinguish rejection-for-length from
+        // rejection-for-content.
+        if (declaredLength != CHECKSUM_LENGTH) {
+            Log.secureMessaging.error("DO'8E' is $declaredLength octets; $CHECKSUM_LENGTH required")
+            throw CardError.SecureMessagingDataObjectMalformed(TAG_DO8E)
+        }
+        if (offset + 2 + declaredLength > body.size) {
+            throw CardError.SecureMessagingDataObjectMalformed(TAG_DO8E)
+        }
+        val cardChecksum = body.copyOfRange(offset + 2, offset + 2 + declaredLength)
+
+        // spec-cite ICAO Doc 9303 part 11 9.8.3 — the response checksum is
+        // computed over the counter followed by DO'87' and DO'99', padded.
+        val authenticated = pad(ssc + do87 + do99, blockSize)
+        val computed = mac(algorithm, ksmac, authenticated)
+        // TRUNCATION BELONGS ON THE LOCALLY COMPUTED VALUE. The twin's
+        // predecessor truncated the CARD'S checksum and compared it against
+        // itself, so under AES — where the CMAC is sixteen octets and that branch
+        // always ran — response integrity was never verified at all. The card's
+        // checksum is EVIDENCE and is never rewritten.
+        if (computed.size < CHECKSUM_LENGTH) {
+            Log.secureMessaging.error("unable to compute the response checksum")
+            throw CardError.SecureMessagingChecksumMismatch
+        }
+        val expected = computed.copyOfRange(0, CHECKSUM_LENGTH)
+        // Constant time: the card's checksum is attacker-influenced and an
+        // early-exit comparison leaks the expected value one octet at a time,
+        // reducing a forgery from 2^64 to roughly 8 x 256 trials. This is the
+        // open item `constantTimeEquals` was written before anything used it for.
+        if (!constantTimeEquals(cardChecksum, expected)) {
+            Log.secureMessaging.error("response checksum mismatch")
+            throw CardError.SecureMessagingChecksumMismatch
+        }
+
+        // Only NOW, with the response authenticated, is any of it decoded.
+        var data = ByteArray(0)
+        if (cryptogram.isNotEmpty()) {
+            val plaintext = decipher(cryptogram)
+            if (plaintext.isEmpty()) {
+                throw CardError.SecureMessagingWrapFailed("unable to decipher the response data")
+            }
+            data = unpad(plaintext)
+        }
+        return ResponseAPDU(data, sw1, sw2)
+    }
+
+    // MARK: - The counter, the cipher, and the vector it takes
+
+    /**
+     * Increments the send sequence counter, carrying across its FULL width.
+     *
+     * spec-cite ICAO Doc 9303 part 11 9.8.7 — the counter is incremented before
+     * every command and before every response.
+     *
+     * DEFECT 9, SECOND HALF. It increments THE STORED OCTETS. Folding it into a
+     * 64-bit integer is an eight-octet counter whatever the cipher: under AES the
+     * upper half of the sixteen-octet field can never be reached, and at 2^64
+     * exchanges the counter returns to zero instead of carrying — repeating every
+     * initialisation vector and every checksum input from the start of the
+     * session. Kotlin makes that fold the obvious spelling, which is why it is
+     * named here rather than merely avoided.
+     */
+    private fun incrementedCounter(): ByteArray {
+        val counter = ssc.copyOf()
+        for (index in counter.indices.reversed()) {
+            val sum = (counter[index].toInt() and 0xFF) + 1
+            counter[index] = sum.toByte()
+            if (sum <= 0xFF) break
+        }
+        return counter
+    }
+
+    /**
+     * spec-cite ICAO Doc 9303 part 11 9.8.6.1 — under Triple-DES the
+     * initialisation vector is zero; under AES it is the send sequence counter
+     * enciphered in ECB mode under KSenc.
+     *
+     * The counter is already the sixteen octets §9.8.7 requires and is NOT
+     * widened here. It used to be stored eight octets wide and zero-extended at
+     * each point of use, which is where the wrapping counter came from.
+     */
+    private fun initialisationVector(): ByteArray = if (algorithm == SecureMessagingAlgorithm.des) {
+        ByteArray(DES_BLOCK_SIZE)
+    } else {
+        aesECBEncrypt(ksenc, ssc)
+    }
+
+    private fun encipher(paddedData: ByteArray): ByteArray = when (algorithm) {
+        SecureMessagingAlgorithm.des -> tripleDESEncrypt(ksenc, paddedData, initialisationVector())
+        SecureMessagingAlgorithm.aes -> aesEncrypt(ksenc, paddedData, initialisationVector())
+    }
+
+    private fun decipher(cryptogram: ByteArray): ByteArray = when (algorithm) {
+        SecureMessagingAlgorithm.des -> tripleDESDecrypt(ksenc, cryptogram, initialisationVector())
+        SecureMessagingAlgorithm.aes -> aesDecrypt(ksenc, cryptogram, initialisationVector())
+    }
+
+    public companion object {
+        /**
+         * The length of the DO'8E' cryptographic checksum, in octets.
+         *
+         * spec-cite ICAO Doc 9303 part 11 9.8.3 — eight, for the Triple-DES
+         * retail MAC whose output is already eight and for the AES-CMAC that is
+         * truncated to it. It is a constant of the FORMAT, not a preference.
+         */
+        internal const val CHECKSUM_LENGTH: Int = 8
+
+        /**
+         * The width of the send sequence counter, in octets.
+         *
+         * spec-cite ICAO Doc 9303 part 11 9.8.7 — eight octets for Triple-DES,
+         * SIXTEEN for AES. The counter is stored at this width and the increment
+         * carries across all of it, so the field wraps where the standard says it
+         * wraps and nowhere earlier.
+         */
+        internal fun counterWidth(algorithm: SecureMessagingAlgorithm): Int =
+            if (algorithm == SecureMessagingAlgorithm.des) DES_BLOCK_SIZE else AES_BLOCK_SIZE
+
+        /**
+         * The counter a session starts from when PACE completes: zero, at the
+         * width the cipher requires. spec-cite ICAO Doc 9303 part 11 9.8.7.
+         */
+        public fun zeroedCounter(algorithm: SecureMessagingAlgorithm): ByteArray = ByteArray(counterWidth(algorithm))
+
+        /**
+         * Brings a caller-supplied counter to the width its cipher specifies.
+         *
+         * A short value is a big-endian number and is zero-extended on the LEFT;
+         * a value wider than the field keeps its low-order octets. Callers that
+         * want the starting value should ask [zeroedCounter] for it rather than
+         * assume a width.
+         */
+        private fun normalised(counter: ByteArray, algorithm: SecureMessagingAlgorithm): ByteArray {
+            val width = counterWidth(algorithm)
+            return when {
+                counter.size == width -> counter.copyOf()
+                counter.size > width -> counter.copyOfRange(counter.size - width, counter.size)
+                else -> ByteArray(width - counter.size) + counter
+            }
+        }
+
+        /** CLA, INS, P1, P2. */
+        private const val HEADER_LENGTH = 4
+
+        /**
+         * spec-cite ICAO Doc 9303 part 11 9.8.5.1 — bits b4 and b3 of the class
+         * byte signal secure messaging with an authenticated header. An OR, so
+         * the command-chaining bit b5 survives.
+         */
+        private const val SECURE_MESSAGING_CLASS_BITS = 0x0C
+
+        /**
+         * spec-cite ICAO Doc 9303 part 11 9.8.4 — the four secure messaging data
+         * object tags, and the padding-content indicator that opens DO'87'. All
+         * five are the standard's and are identical for every ISO 7816 card.
+         */
+        private const val TAG_DO87 = 0x87
+
+        private const val TAG_DO97 = 0x97
+
+        private const val TAG_DO99 = 0x99
+
+        /** spec-cite ICAO Doc 9303 part 11 9.8.4 — the checksum data object tag. */
+        private const val TAG_DO8E = 0x8E
+
+        /**
+         * spec-cite ICAO Doc 9303 part 11 9.8.4 — the padding-content indicator
+         * that opens the value of DO'87'.
+         */
+        private const val PADDING_CONTENT_INDICATOR: Byte = 0x01
+
+        /** DO'99' is a tag, a length of two, and two status octets. */
+        private const val DO99_LENGTH = 4
+
+        /** spec-cite ISO/IEC 7816-4 5.1 — a status word is two octets. */
+        private const val STATUS_WORD_LENGTH = 2
+
+        /** spec-cite ISO/IEC 7816-4 5.1 — the short and extended field limits. */
+        private const val SHORT_FORM_MAXIMUM_BODY = 255
+
+        private const val SHORT_FORM_MAXIMUM_LE = 256
+
+        private const val EXTENDED_FORM_MAXIMUM_BODY = 0xFFFF
+
+        private const val EXTENDED_FORM_MAXIMUM_LE = 65536
+
+        /** The zero marker plus two length octets. */
+        private const val EXTENDED_FIELD_WIDTH = 3
+    }
 }

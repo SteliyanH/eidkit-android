@@ -61,6 +61,37 @@ public class SecureMessagingWrapper(override val base: CardTransport) : CardTran
 
     public fun remove(): Unit = lock.withLock { secureMessaging = null }
 
-    override suspend fun transceive(command: CommandAPDU): ResponseAPDU =
-        TODO("Wave 3 — secure messaging is ported behind a byte-parity harness")
+    /**
+     * Protects the command, sends it, and unprotects the answer — or passes both
+     * through untouched while no session is installed.
+     *
+     * ## THE SESSION IS CLAIMED ONCE, UNDER THE LOCK, AND USED OUTSIDE IT
+     *
+     * The read and the exchange cannot both be inside [lock]: `transceive` is a
+     * suspending call that waits on a card, and holding a `ReentrantLock` across
+     * a suspension point is how a coroutine dispatcher deadlocks. So the
+     * reference is claimed in one guarded step and the protect/send/unprotect
+     * runs against THAT reference.
+     *
+     * **That is memory safety, and the protocol safety rests on the layer above**
+     * (docs/API-NAMES.md §1.1). A concurrent [remove] during an exchange cannot
+     * tear a read here, but two overlapping exchanges would still advance one
+     * counter in an order nobody chose. They cannot happen, because
+     * `DirectCardConnection` refuses a second concurrent `withTransport`, and
+     * that refusal — not this lock — is what makes the counter well-defined.
+     *
+     * ## AN UNPROTECTED COMMAND IS NOT AN ERROR HERE
+     *
+     * Before PACE there is no session and every command is in the clear. The
+     * stage is present from the start and inert until [install], which is what
+     * makes "protect every command after PACE" a structural property rather than
+     * something each call site has to remember.
+     *
+     * @throws io.github.eidkit.core.CardError from the protection and the
+     *   verification, and `TransportError` from the link and the codec.
+     */
+    override suspend fun transceive(command: CommandAPDU): ResponseAPDU {
+        val session = lock.withLock { secureMessaging } ?: return base.transceive(command)
+        return session.unprotect(base.transceive(session.protect(command)))
+    }
 }
