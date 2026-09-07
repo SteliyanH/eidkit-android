@@ -194,11 +194,18 @@ public class CCIDCardTransport(
      *   card did not answer, or if a bulk transfer failed.
      * @throws TransportError.TruncatedResponse if the card's answer is too short
      *   to carry a status word, or a CCID message too short to carry its header.
-     * @throws TransportError.CommunicationFailed for every protocol violation:
-     *   a wrong message type, a wrong sequence number, a wrong slot, a declared
-     *   length this link cannot carry, a reader that sends more than it declared,
-     *   a chain or a wait that never ends, and any refusal the reader does not
-     *   explain as a missing card.
+     * @throws TransportError.ProtocolViolation when the reader contradicts the
+     *   CCID protocol, WITH A REASON NAMING WHAT IT DID: a wrong message type, a
+     *   wrong sequence number, a wrong slot, a declared length this link cannot
+     *   carry, a reader that contradicts its own declared length, a chain or a
+     *   wait that never ends, a partial command the reader did not ask the rest
+     *   of, and a reserved command status. **ANDROID ONLY — the twin has no
+     *   equivalent site and must not mirror the case**; see the KDoc on
+     *   `TransportError.ProtocolViolation`.
+     * @throws TransportError.CommunicationFailed when the failure is not a
+     *   statement about anybody's protocol: a bulk endpoint that stops making
+     *   progress, a refusal the reader reported correctly but did not explain as
+     *   a missing card, and an exception raised below the seam.
      */
     override suspend fun transceive(command: CommandAPDU): ResponseAPDU = withContext(Dispatchers.IO) {
         typed {
@@ -275,8 +282,7 @@ public class CCIDCardTransport(
         ) {
             frames++
             if (frames > MAXIMUM_RESPONSE_BLOCKS) {
-                AndroidLog.transport.error("the reader chained $frames response blocks without finishing")
-                throw TransportError.CommunicationFailed
+                throw violation("the reader chained $frames response blocks without ending the chain")
             }
             latest = sendBlock(CCIDFrame.EMPTY, 0, 0, CCIDFrame.LEVEL_CONTINUE_RESPONSE)
             latest.appendTo(parts)
@@ -314,11 +320,10 @@ public class CCIDCardTransport(
      */
     private fun expectContinueCommand(response: CCIDResponse) {
         if (response.chainParameter != CCIDFrame.CHAIN_CONTINUE_COMMAND || response.dataLength != 0) {
-            AndroidLog.transport.error(
-                "the reader answered a partial command with chain ${response.chainParameter} " +
-                    "and ${response.dataLength} bytes",
+            throw violation(
+                "the reader was told the command continues, and instead of asking for the rest with an empty " +
+                    "body it answered chain parameter ${response.chainParameter} with ${response.dataLength} bytes",
             )
-            throw TransportError.CommunicationFailed
         }
     }
 
@@ -377,8 +382,7 @@ public class CCIDCardTransport(
             }
             extensions++
             if (extensions > MAXIMUM_TIME_EXTENSIONS) {
-                AndroidLog.transport.error("the reader asked for more time $extensions times without answering")
-                throw TransportError.CommunicationFailed
+                throw violation("the reader asked for more time $extensions times without ever answering")
             }
         }
     }
@@ -404,8 +408,7 @@ public class CCIDCardTransport(
         val declared = CCIDFrame.declaredDataLength(buffer, filled)
         val ceiling = (buffer.size - CCIDFrame.HEADER_LENGTH).toLong()
         if (declared > ceiling) {
-            AndroidLog.transport.error("the reader declared $declared bytes; this link carries $ceiling")
-            throw TransportError.CommunicationFailed
+            throw violation("the reader declared a body of $declared bytes; this link carries $ceiling")
         }
 
         val total = CCIDFrame.HEADER_LENGTH + declared.toInt()
@@ -413,8 +416,7 @@ public class CCIDCardTransport(
             filled = fill(buffer, filled, total)
         }
         if (filled != total) {
-            AndroidLog.transport.error("the reader sent $filled bytes for a message declaring $total")
-            throw TransportError.CommunicationFailed
+            throw violation("the reader sent $filled bytes for a message that declared $total")
         }
         return CCIDFrame.parse(buffer, total)
     }
@@ -451,23 +453,21 @@ public class CCIDCardTransport(
      */
     private fun verify(response: CCIDResponse, expectedType: Int, sequence: Int) {
         if (response.messageType != expectedType) {
-            AndroidLog.transport.error("the reader answered message type ${response.messageType}, not $expectedType")
-            throw TransportError.CommunicationFailed
+            throw violation(
+                "the reader answered message type ${response.messageType}, not the $expectedType it was asked for",
+            )
         }
         if (response.sequence != sequence) {
-            AndroidLog.transport.error("the reader answered sequence ${response.sequence}, not $sequence")
-            throw TransportError.CommunicationFailed
+            throw violation("the reader answered sequence number ${response.sequence}, not the $sequence it was sent")
         }
         if (response.slot != slot) {
-            AndroidLog.transport.error("the reader answered for slot ${response.slot}, not $slot")
-            throw TransportError.CommunicationFailed
+            throw violation("the reader answered for slot ${response.slot}, not slot $slot")
         }
         when (response.commandStatus) {
             CCIDCommandStatus.succeeded, CCIDCommandStatus.timeExtensionRequested -> Unit
             CCIDCommandStatus.failed -> throw refusal(response)
             CCIDCommandStatus.reserved -> {
-                AndroidLog.transport.error("the reader answered a reserved command status: ${response.status}")
-                throw TransportError.CommunicationFailed
+                throw violation("the reader answered with a reserved command status: ${response.status}")
             }
         }
     }
@@ -491,6 +491,34 @@ public class CCIDCardTransport(
             response.iccStatus == CCIDICCStatus.inactive -> TransportError.NotConnected
             else -> TransportError.CommunicationFailed
         }
+    }
+
+    /**
+     * The reader broke the CCID protocol, and [reason] says how.
+     *
+     * ONE STRING, LOGGED AND CARRIED, SO THE TWO CANNOT DRIFT. Every site that
+     * detects a violation used to log a sentence and then throw a reasonless
+     * `CommunicationFailed`: the diagnosis was written down and then discarded on
+     * the way to the caller, so a host could not tell "this reader is broken"
+     * from "the cable fell out". The log line and the error now carry the same
+     * text because they are the same argument.
+     *
+     * WHAT COUNTS AS A VIOLATION, precisely, because the two cases must not blur:
+     * the transport has READ what the reader said and found the READER'S OWN
+     * stated protocol contradicted — a field disagreeing with the specification
+     * or with the reader's own declaration. A link that stops delivering, a
+     * refusal the reader reported correctly, and an exception from below the
+     * seam are NOT violations and stay [TransportError.CommunicationFailed];
+     * none of them is a statement about anybody's protocol.
+     *
+     * [reason] is diagnostic text. **NOTHING MAY BRANCH ON IT** — that is the
+     * `errMsg == "..."` pattern both predecessors used as control flow, and
+     * war-council.yaml forbids it. Every value it interpolates came off the wire
+     * at run time; it carries CCID facts and never card facts.
+     */
+    private fun violation(reason: String): TransportError {
+        AndroidLog.transport.error(reason)
+        return TransportError.ProtocolViolation(reason)
     }
 
     private fun nextSequence(): Int = sequenceSource.incrementAndGet() and BYTE_MASK

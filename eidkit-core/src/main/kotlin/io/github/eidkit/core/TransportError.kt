@@ -32,7 +32,60 @@ public sealed class TransportError(message: String) : Exception(message) {
     /** The card left the field, the reader was unplugged, or connect failed. */
     public data object ConnectionLost : TransportError("the connection to the card was lost")
 
+    /**
+     * The exchange failed and the link could not say more than that.
+     *
+     * **THIS IS THE CASE FOR A FAILURE THAT IS NOT A STATEMENT ABOUT ANYBODY'S
+     * PROTOCOL**: a bulk endpoint that stops making progress, a refusal the
+     * reader reported correctly and did not explain, an exception raised below
+     * a seam. Where the reader's OWN stated protocol is contradicted, the case
+     * is [ProtocolViolation] and it names what the reader did.
+     */
     public data object CommunicationFailed : TransportError("the exchange with the card failed")
+
+    /**
+     * The link itself misbehaved, and [reason] says how.
+     *
+     * ## ANDROID ONLY. **THE iOS TWIN MUST NOT MIRROR THIS CASE.**
+     *
+     * This is a deliberate, recorded platform-specific case and not drift. It
+     * exists because USB CCID is a capability only this platform has
+     * (docs/API-NAMES.md §8, and war-council.yaml: "CCID is Android-only and is
+     * modelled as a capability the transport ADVERTISES"), and CCID is a framing
+     * protocol THIS LIBRARY SPEAKS. `CCIDCardTransport` reads message types,
+     * sequence numbers, slot numbers, declared lengths and chain parameters off
+     * the wire and can therefore catch the reader contradicting the
+     * specification.
+     *
+     * **The twin has no such site and one must not be manufactured for it.**
+     * CoreNFC's `NFCISO7816Tag.sendCommand` returns a decoded
+     * `(Data, UInt8, UInt8)`: the ISO 14443-4 block framing, the block-number
+     * sequencing, the chaining and the waiting-time extension all happen below
+     * a closed API, so no iOS code inspects a frame and there is nothing there
+     * for a reader to violate in this library's sight. When that framing IS
+     * violated on iOS, CoreNFC reports an opaque `NFCReaderError` code — which
+     * is `CommunicationFailed`, precisely because no reason can be filled in.
+     * A case a host can switch over but never receive is a promise the library
+     * does not keep; this project deleted five `CardSessionStatus` cases for
+     * exactly that reason (docs/API-NAMES.md §2.2) and will not add one back.
+     *
+     * ## What [reason] is for, and what it must not contain
+     *
+     * A HOST MUST BE ABLE TO TELL "THIS READER IS BROKEN" FROM "THE CABLE FELL
+     * OUT", and before this case it could not: five distinct CCID violations all
+     * arrived as one reasonless [CommunicationFailed]. The reason names what the
+     * reader DID — which field disagreed, and what it disagreed with. It is
+     * diagnostic text for a log and a bug report; it is NOT control flow, and
+     * nothing in this library or above it may branch on its content. That rule
+     * is the whole of why both predecessors' `errMsg == "..."` comparisons are
+     * forbidden (war-council.yaml, "Typed errors only").
+     *
+     * It carries CCID protocol facts, never card facts: no file identifier, no
+     * dedicated-file path, no key reference and no status word. Every value it
+     * interpolates was supplied by the reader at run time.
+     */
+    public class ProtocolViolation(public val reason: String) :
+        TransportError("the reader violated the CCID protocol: $reason")
 
     /**
      * Not exactly one card.

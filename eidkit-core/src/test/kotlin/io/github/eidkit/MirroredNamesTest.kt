@@ -5,6 +5,7 @@ package io.github.eidkit
 
 import io.github.eidkit.core.PACEStep
 import io.github.eidkit.core.StatusWord
+import io.github.eidkit.core.TransportError
 import io.github.eidkit.operations.ContextKey
 import io.github.eidkit.operations.NativeOperationName
 import io.github.eidkit.operations.StandardOperation
@@ -44,6 +45,70 @@ class MirroredNamesTest {
         // review.
         val cases = CardSessionStatus::class.sealedSubclasses.mapNotNull { it.simpleName }.sorted()
         assertEquals(listOf("EstablishingSecureChannel", "Running"), cases)
+    }
+
+    /**
+     * `TransportError` IS THE TWIN'S TWELVE, PLUS EXACTLY ONE ANDROID-ONLY CASE.
+     *
+     * The contract (docs/API-NAMES.md §3) names twelve cases and they are
+     * identical on both platforms. `ProtocolViolation` is the THIRTEENTH here and
+     * is **deliberately platform-specific**, recorded as such in both manifests:
+     * USB CCID is an Android-only capability and CCID is a framing protocol this
+     * library SPEAKS, so this platform has real sites where the READER — not the
+     * card — contradicts the specification, and can say which field disagreed.
+     *
+     * **THE TWIN MUST NOT MIRROR IT.** CoreNFC returns a decoded
+     * `(Data, UInt8, UInt8)`; the ISO 14443-4 framing, block numbering, chaining
+     * and waiting-time extension happen below a closed API, so no iOS code
+     * inspects a frame and there is no site that could raise this with a reason.
+     * Adding it there would be a case a host can switch over and never receive —
+     * exactly what the five deleted `CardSessionStatus` cases were, and this
+     * project deleted those rather than keep a promise it does not keep.
+     *
+     * A FOURTEENTH CASE, OR A SECOND PLATFORM-SPECIFIC ONE, IS A CROSS-REPOSITORY
+     * REVIEW. This test is what makes that unavoidable rather than optional.
+     */
+    @Test
+    fun transportErrorIsTheTwinsTwelveCasesPlusOneAndroidOnlyCase() {
+        val cases = TransportError::class.sealedSubclasses.mapNotNull { it.simpleName }.sorted()
+        val shared = listOf(
+            "Cancelled",
+            "CommandTooLong",
+            "CommunicationFailed",
+            "ConnectionLost",
+            "GetResponseChainTooLong",
+            "MalformedCommand",
+            "MoreThanOneCardFound",
+            "NotConnected",
+            "ReadingUnavailable",
+            "SessionAlreadyInProgress",
+            "TruncatedResponse",
+            "UnsupportedCard",
+        )
+        val androidOnly = listOf("ProtocolViolation")
+        assertEquals(
+            "TransportError changed; the twelve shared cases are a cross-repository contract",
+            (shared + androidOnly).sorted(),
+            cases,
+        )
+        assertEquals("the twin's case count is twelve and must stay twelve", 12, shared.size)
+        assertEquals("exactly one case is platform-specific, and it is recorded in both manifests", 1, androidOnly.size)
+    }
+
+    /**
+     * The Android-only case CARRIES A REASON, and that is the whole of why it
+     * exists. A reasonless thirteenth case would be `CommunicationFailed` under a
+     * longer name.
+     */
+    @Test
+    fun theAndroidOnlyCaseCarriesAReasonAndNotJustAName() {
+        val violation = TransportError.ProtocolViolation("the reader answered for slot 5, not slot 1")
+        assertEquals("the reader answered for slot 5, not slot 1", violation.reason)
+        assertEquals(
+            "the message must carry the reason, so a log line that prints the exception says what happened",
+            "the reader violated the CCID protocol: the reader answered for slot 5, not slot 1",
+            violation.message,
+        )
     }
 
     @Test

@@ -197,13 +197,10 @@ class CCIDCardTransportTest {
         val link = FakeCCIDBulkLink()
         // It answers the first block as though the command were complete.
         link.answering = { listOf(answer(sequence = it.sequenceOf())) }
-        assertSame(
-            TransportError.CommunicationFailed,
-            failureOf {
-                CCIDCardTransport(link, messageLength = CCIDFrame.HEADER_LENGTH + 4)
-                    .transceive(command(bodySize = 6))
-            },
-        )
+        assertViolation("the reader was told the command continues") {
+            CCIDCardTransport(link, messageLength = CCIDFrame.HEADER_LENGTH + 4)
+                .transceive(command(bodySize = 6))
+        }
     }
 
     @Test
@@ -218,13 +215,10 @@ class CCIDCardTransportTest {
                 ),
             )
         }
-        assertSame(
-            TransportError.CommunicationFailed,
-            failureOf {
-                CCIDCardTransport(link, messageLength = CCIDFrame.HEADER_LENGTH + 4)
-                    .transceive(command(bodySize = 6))
-            },
-        )
+        assertViolation("it answered chain parameter ${CCIDFrame.CHAIN_CONTINUE_COMMAND} with 3 bytes") {
+            CCIDCardTransport(link, messageLength = CCIDFrame.HEADER_LENGTH + 4)
+                .transceive(command(bodySize = 6))
+        }
     }
 
     /** spec-cite USB CCID 1.1 §6.2.1 — bChainParameter, the response half. */
@@ -267,10 +261,9 @@ class CCIDCardTransportTest {
         link.answering = {
             listOf(answer(sequence = it.sequenceOf(), chain = CCIDFrame.CHAIN_CONTINUES, body = ByteArray(2)))
         }
-        assertSame(
-            TransportError.CommunicationFailed,
-            failureOf { CCIDCardTransport(link).transceive(command()) },
-        )
+        assertViolation("response blocks without ending the chain") {
+            CCIDCardTransport(link).transceive(command())
+        }
         assertTrue("the chain must have been stopped", link.commands.size < WRAP)
     }
 
@@ -347,11 +340,9 @@ class CCIDCardTransportTest {
             link.answering = {
                 listOf(answer(sequence = it.sequenceOf(), body = ByteArray(2), declaredLength = lie))
             }
-            assertSame(
-                "a declared length of $lie was not refused",
-                TransportError.CommunicationFailed,
-                failureOf { CCIDCardTransport(link).transceive(command()) },
-            )
+            assertViolation("the reader declared a body of $lie bytes") {
+                CCIDCardTransport(link).transceive(command())
+            }
         }
     }
 
@@ -361,10 +352,9 @@ class CCIDCardTransportTest {
         link.answering = {
             listOf(answer(sequence = it.sequenceOf(), body = ByteArray(8), declaredLength = 2))
         }
-        assertSame(
-            TransportError.CommunicationFailed,
-            failureOf { CCIDCardTransport(link).transceive(command()) },
-        )
+        assertViolation("for a message that declared") {
+            CCIDCardTransport(link).transceive(command())
+        }
     }
 
     @Test
@@ -385,10 +375,9 @@ class CCIDCardTransportTest {
         link.answering = {
             listOf(answer(sequence = it.sequenceOf(), type = CCIDFrame.RDR_TO_PC_SLOT_STATUS))
         }
-        assertSame(
-            TransportError.CommunicationFailed,
-            failureOf { CCIDCardTransport(link).transceive(command()) },
-        )
+        assertViolation("answered message type ${CCIDFrame.RDR_TO_PC_SLOT_STATUS}") {
+            CCIDCardTransport(link).transceive(command())
+        }
     }
 
     /** The reader answered somebody else's command. */
@@ -396,20 +385,18 @@ class CCIDCardTransportTest {
     fun aSequenceNumberThatDoesNotMatchIsRefused() {
         val link = FakeCCIDBulkLink()
         link.answering = { listOf(answer(sequence = it.sequenceOf() + 1)) }
-        assertSame(
-            TransportError.CommunicationFailed,
-            failureOf { CCIDCardTransport(link).transceive(command()) },
-        )
+        assertViolation("answered sequence number") {
+            CCIDCardTransport(link).transceive(command())
+        }
     }
 
     @Test
     fun anAnswerForAnotherSlotIsRefused() {
         val link = FakeCCIDBulkLink()
         link.answering = { listOf(answer(sequence = it.sequenceOf(), slot = 5)) }
-        assertSame(
-            TransportError.CommunicationFailed,
-            failureOf { CCIDCardTransport(link, slot = 1).transceive(command()) },
-        )
+        assertViolation("answered for slot 5, not slot 1") {
+            CCIDCardTransport(link, slot = 1).transceive(command())
+        }
     }
 
     @Test
@@ -448,10 +435,9 @@ class CCIDCardTransportTest {
     fun aReservedCommandStatusIsRefused() {
         val link = FakeCCIDBulkLink()
         link.answering = { listOf(answer(sequence = it.sequenceOf(), commandStatus = RESERVED_STATUS)) }
-        assertSame(
-            TransportError.CommunicationFailed,
-            failureOf { CCIDCardTransport(link).transceive(command()) },
-        )
+        assertViolation("a reserved command status") {
+            CCIDCardTransport(link).transceive(command())
+        }
     }
 
     /**
@@ -480,10 +466,9 @@ class CCIDCardTransportTest {
         link.answering = { sent ->
             List(WRAP) { answer(sequence = sent.sequenceOf(), commandStatus = MORE_TIME, body = ByteArray(0)) }
         }
-        assertSame(
-            TransportError.CommunicationFailed,
-            failureOf { CCIDCardTransport(link).transceive(command()) },
-        )
+        assertViolation("asked for more time") {
+            CCIDCardTransport(link).transceive(command())
+        }
         assertTrue("the wait must have been stopped", link.pending > 0)
     }
 
@@ -598,8 +583,9 @@ class CCIDCardTransportTest {
     }
 
     /**
-     * THE ASSERTION COUNT STAYS AT TWO (docs/API-NAMES.md §1.1). This class holds
-     * no platform handle, so it makes no claim about Android. Its one mutable
+     * THIS CLASS CARRIES NO ASSERTION (docs/API-NAMES.md §1.1). It holds no
+     * platform handle, so it makes no claim about Android — the third assertion
+     * is `UsbCCIDBulkLink`'s, below the seam. Its one mutable
      * thing is the sequence source, and it is an `AtomicInteger` — an
      * already-safe type — held in a final field.
      */
@@ -610,6 +596,34 @@ class CCIDCardTransportTest {
             .filterNot { Modifier.isStatic(it.modifiers) }
             .filterNot { Modifier.isFinal(it.modifiers) }
         assertTrue("CCIDCardTransport grew a mutable field: $mutable", mutable.isEmpty())
+    }
+
+    /**
+     * Asserts a CCID PROTOCOL VIOLATION and the reason it must carry.
+     *
+     * THE REASON IS THE POINT OF THE CASE, so it is asserted and not skipped.
+     * Before `ProtocolViolation` existed, every one of these arrived as one
+     * reasonless `CommunicationFailed` and a host could not tell "this reader is
+     * broken" from "the cable fell out". A test that checked only the TYPE would
+     * pass against nine sites that all said nothing.
+     *
+     * The match is on [fragment] rather than the whole sentence: it pins the
+     * FIELD that disagreed and the value the reader supplied, which is the
+     * contract, without pinning the prose around it. Nothing in the library
+     * branches on this string and nothing here suggests anything should.
+     */
+    private fun assertViolation(fragment: String, body: suspend () -> Unit): TransportError.ProtocolViolation {
+        val failure = failureOf(body)
+        assertTrue(
+            "expected a ProtocolViolation naming what the reader did, got ${failure::class.simpleName}: $failure",
+            failure is TransportError.ProtocolViolation,
+        )
+        val violation = failure as TransportError.ProtocolViolation
+        assertTrue(
+            "the reason must name what the reader did; wanted a mention of \"$fragment\", got \"${violation.reason}\"",
+            violation.reason.contains(fragment),
+        )
+        return violation
     }
 
     private fun refusal(iccStatus: Int, error: Int): Throwable {

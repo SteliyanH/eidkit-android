@@ -195,7 +195,7 @@ intended actually happens. The error type and its wording are the twin's.
 | Contract name | Status | Note |
 |---|---|---|
 | `CardError` — all 27 cases | **present** | `openSSL` is `BouncyCastle` here, the one legitimate difference |
-| `TransportError` — all 12 cases | **present** | |
+| `TransportError` — all 12 cases | **present** | **Plus one ANDROID-ONLY thirteenth, `ProtocolViolation(reason)`** — see §3.1 below. The twin must NOT mirror it. Pinned by `MirroredNamesTest.transportErrorIsTheTwinsTwelveCasesPlusOneAndroidOnlyCase` |
 | `ProfileError` — all 12 cases | **present** | |
 | `PACEStep` — all 6 cases | **present** | |
 | the typed-throws map | **present, as KDoc `@throws`** | The fifth platform difference, and the only one that cannot be made to disappear |
@@ -204,6 +204,55 @@ intended actually happens. The error type and its wording are the twin's.
 Swift models these as enums; Kotlin models each as a sealed class whose subtypes
 carry the same names in `UpperCamelCase`, and each extends `Exception` because
 that is how a Kotlin caller receives a failure.
+
+### §3.1 — `TransportError.ProtocolViolation(reason)`: ANDROID-ONLY, ON PURPOSE
+
+**This is the ONE case in the taxonomy that exists on one platform and not the
+other, and it is recorded here and in the twin's §3 so that it can never be read
+as drift.** It is a platform-specific case with a platform reason, not a name
+somebody forgot to mirror.
+
+**Why it exists here.** `TransportError.CommunicationFailed` carries no reason,
+so nine distinct CCID protocol violations — a wrong message type, a wrong
+sequence number, a wrong slot, a declared length this link cannot carry, a reader
+that contradicts its own declared length, a response chain that never ends, a
+wait that never ends, a partial command the reader never asked the rest of, and a
+reserved command status — all reached the caller as one reasonless value. **A
+host could not tell "this reader is broken" from "the cable fell out."** Each
+site now names what the reader did.
+
+**Why the twin does not get it, and must not.** USB CCID is an Android-only
+capability (§8, and war-council.yaml on both sides), and CCID is a framing
+protocol *this library speaks*: `CCIDCardTransport` reads message types, sequence
+numbers, slots, declared lengths and chain parameters off the wire, so it can
+catch the reader contradicting the specification and say which field disagreed.
+**iOS has no equivalent site.** `NFCISO7816Tag.sendCommand` returns a decoded
+`(Data, UInt8, UInt8)`; the ISO 14443-4 block framing, the block-number
+sequencing, the chaining and the waiting-time extension all happen below a closed
+CoreNFC API, so no iOS code inspects a frame and nothing there can catch a link
+contradicting one. When that framing IS violated on iOS, CoreNFC reports an
+opaque `NFCReaderError` code with nothing to fill a reason in from — which is
+`CommunicationFailed`, correctly. **Adding the case there would be a case a host
+can switch over and never receive**, which is what the five deleted
+`CardSessionStatus` cases were (§2.2), and this project deleted those rather than
+keep a promise it does not keep.
+
+**Where the line falls, because the two cases must not blur.** A failure is a
+`ProtocolViolation` when the transport has READ what the reader said and found
+the reader's own stated protocol contradicted. It stays `CommunicationFailed`
+when the failure is not a statement about anybody's protocol: a bulk endpoint
+that stops making progress (the cable), a refusal the reader reported correctly
+through the protocol and did not explain as a missing card, and an exception
+raised below the seam. `CCIDProtocolViolationTest` asserts both halves, and
+asserts that the nine reasons are nine DIFFERENT sentences — a suite that checked
+only the type would pass against nine sites that all said nothing, which is the
+state this replaced.
+
+**`reason` is diagnostics and NEVER control flow.** Nothing in this library
+branches on it and nothing above it may. That is the `errMsg == "..."` pattern
+both predecessors used, which war-council.yaml forbids under "Typed errors only".
+It carries CCID facts and never card facts; every value it interpolates came off
+the wire at run time.
 
 ---
 
@@ -368,7 +417,10 @@ ladder's card rung.
 
 **Android only, and correct:** `NFCCardTransport` (over `IsoDep`),
 `CCIDCardTransport`, their two seams `NFCLink` and `CCIDBulkLink` with the two
-adapters that implement them, and `CardProfileLoader.load(stream)`.
+adapters that implement them, `CardProfileLoader.load(stream)`, and
+**`TransportError.ProtocolViolation(reason)`** — the only ERROR CASE on this
+list, for the reason in §3.1: CCID is a framing protocol this library speaks and
+the twin has no site that could raise it.
 
 **Not present, and must never be:** the reader-session seam and its nine types;
 `ASN1Item` and `SimpleASN1DumpParser`; a second certificate parser; a
