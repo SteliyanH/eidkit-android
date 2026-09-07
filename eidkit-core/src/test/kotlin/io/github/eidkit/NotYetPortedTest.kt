@@ -4,6 +4,7 @@
 package io.github.eidkit
 
 import io.github.eidkit.certificates.CardCertificate
+import io.github.eidkit.core.CardError
 import io.github.eidkit.profile.CardProfileLoader
 import io.github.eidkit.session.CardSession
 import io.github.eidkit.transport.CardTransport
@@ -95,10 +96,28 @@ class NotYetPortedTest {
         }
     }
 
+    /**
+     * THE CERTIFICATE READER IS PORTED, AND THIS IS THE LINE THAT USED TO SAY
+     * OTHERWISE.
+     *
+     * `CardCertificateTest` holds the three format decisions, the trailing-bytes
+     * check and the negative matrix. What is asserted here is the property that
+     * survives the port and that a caller depends on: empty input is a TYPED
+     * error and not a crash, because the bytes come off a card nobody controls.
+     */
     @Test
-    fun theCertificateReaderIsNotYetPorted() {
-        assertNotImplemented("CardCertificate.fromDER") { CardCertificate.fromDER(ByteArray(0)) }
-        assertNotImplemented("CardCertificate.fromPEM") { CardCertificate.fromPEM("") }
+    fun theCertificateReaderRefusesEmptyInputWithATypedError() {
+        for (body in listOf<() -> Unit>(
+            { CardCertificate.fromDER(ByteArray(0)) },
+            { CardCertificate.fromPEM("") },
+        )) {
+            try {
+                body()
+                throw AssertionError("empty input must be refused")
+            } catch (expected: CardError.MalformedCertificate) {
+                assertTrue(expected.message.orEmpty().isNotEmpty())
+            }
+        }
     }
 
     /**
