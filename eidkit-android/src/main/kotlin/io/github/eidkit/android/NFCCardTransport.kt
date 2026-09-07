@@ -68,7 +68,7 @@ import kotlinx.coroutines.withContext
  *     connection the host closed, and for an I/O failure — the three `catch`
  *     clauses in `IsoDepNFCLink`;
  *  6. that an `IsoDep` handle is safe to use from a thread other than the one it
- *     arrived on, which is assertion 1 of 2 below.
+ *     arrived on, which is assertion 1 of 3 below.
  *
  * Items 1 to 4 are proved by the card rung of the proof ladder and by nothing
  * else. A green CI run is not card proof.
@@ -76,7 +76,8 @@ import kotlinx.coroutines.withContext
  * ## THREAD SAFETY — THE ONE PLACE THE PLATFORM MAKES THE GUARANTEE UNPROVABLE
  *
  * This carries the assertion the compiler cannot check, and it is one of exactly
- * two in this library (docs/API-NAMES.md §1.1). `IsoDep` is an ordinary Java
+ * THREE in this library (docs/API-NAMES.md §1.1) — the other two being
+ * `SecureMessagingWrapper` and `UsbCCIDBulkLink`. `IsoDep` is an ordinary Java
  * object with no thread-safety documentation of any kind — the identical
  * position CoreNFC leaves the iOS twin in, where `NFCISO7816Tag` is an `@objc`
  * protocol that predates the annotation and has never been audited. There is no
@@ -100,7 +101,7 @@ import kotlinx.coroutines.withContext
  * operation. That host has a bug against the platform's own single-tag model
  * too.
  *
- * **A THIRD ASSERTION APPEARING IN EITHER REPOSITORY IS A REVIEW QUESTION.**
+ * **A FOURTH ASSERTION APPEARING IN EITHER REPOSITORY IS A REVIEW QUESTION.**
  *
  * @param link the contactless link. The `IsoDep` constructor below is what a
  *   host normally calls; this one exists so the whole of the logic above it can

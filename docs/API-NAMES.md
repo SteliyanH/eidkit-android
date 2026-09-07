@@ -48,7 +48,7 @@ by accident.
 | `ExtendedLengthAdapter` | **present** | `transport/wrappers/` — refuses an overlong body, clamps an extended Le on a short-only link |
 | `GetResponseWrapper` | **present** | `transport/wrappers/` — the 61xx chain, BOUNDED by `maxExchanges`, overridable per instance |
 | `WrongLengthRetryWrapper` | **present** | `transport/wrappers/` — 6Cxx, retried EXACTLY once |
-| `SecureMessagingWrapper` | **present** | Lock, `install`, `remove`, `isEstablished` and `transceive`. The session is claimed in one guarded step and used outside the lock, because holding a `ReentrantLock` across a suspension point deadlocks a dispatcher. Carries assertion 2 of 2. Its place in the ASSEMBLED chain — 61xx below it, recording above it — is pinned by `TransportWrapperTest`. |
+| `SecureMessagingWrapper` | **present** | Lock, `install`, `remove`, `isEstablished` and `transceive`. The session is claimed in one guarded step and used outside the lock, because holding a `ReentrantLock` across a suspension point deadlocks a dispatcher. Carries assertion 2 of 3. Its place in the ASSEMBLED chain — 61xx below it, recording above it — is pinned by `TransportWrapperTest`. |
 | `RecordingWrapper` | **present** | Guarded mutation, snapshot `transcript`, and a failed exchange is not recorded. The GUARD, as distinct from the snapshot, is pinned under genuine parallel callers. |
 | `LoggingWrapper` | **present** | Header, two lengths and status word. Never a body. |
 | `ReplayTransport` | **present** | Cursor claimed and advanced as one step, before the divergence check — pinned under contention, by counting rather than by reading the field. |
@@ -56,7 +56,7 @@ by accident.
 | `CommandAPDU` | **present** | Codec for all seven ISO cases; an empty body normalises to absent, as CoreNFC does. |
 | `ResponseAPDU` | **present** | Same. |
 | `StatusWord` | **present** | |
-| `NFCCardTransport` | **present** | `eidkit-android`. Capabilities from the real link, the timeout, the length guard, the encode and decode, and the typed-failure net. Carries assertion 1 of 2. |
+| `NFCCardTransport` | **present** | `eidkit-android`. Capabilities from the real link, the timeout, the length guard, the encode and decode, and the typed-failure net. Carries assertion 1 of 3. |
 | `CCIDCardTransport` | **present** | `eidkit-android`. Android-only; not on the iOS surface. Frames, sequence numbers, both directions of chaining, the time-extension wait and every status reading are above the seam and under test. |
 
 ### §1.2 — the two seams, which are Android-only and are not on the iOS surface
@@ -73,7 +73,7 @@ and everything else is put behind a seam.
 | `NFCLink` | **present** | The whole of what this library asks of a contactless link: four properties the platform already computed, a timeout, and one exchange. Public, so a host with a reader nobody here has heard of gets the stack above it. |
 | `IsoDepNFCLink` | **present** | The `IsoDep` adapter. Forwards, and translates three platform exception classes. |
 | `CCIDBulkLink` | **present** | Two bulk transfers. That is all a USB CCID reader genuinely needs hardware for. |
-| `UsbCCIDBulkLink` | **present** | The `UsbDeviceConnection` adapter, and the walk over a claimed interface for its bulk endpoint pair. |
+| `UsbCCIDBulkLink` | **present** | The `UsbDeviceConnection` adapter, and the walk over a claimed interface for its bulk endpoint pair. **Carries assertion 3 of 3** — raised here as a review question, reviewed, and approved. |
 | `CCIDFrame` | **present**, **internal** | The CCID wire format as pure byte work, with every constant citing its clause of the USB CCID specification. Checked against a hand-written oracle rather than against itself. |
 
 **The measure that matters: eighty lines of code below the two seams, and four
@@ -94,7 +94,48 @@ NFC, four for CCID — and none of it is a decision.
 | `DirectCardConnection` refuses overlap; `statuses` is a snapshot | **present**, pinned by `ThreadSafetyContractTest` |
 | `EIDReader` publishable with nothing asserted | **present** |
 | `CardSession`, `StepInterpreter`, `PACEHandler`, `SecureMessaging` NOT publishable | **present** (stated in KDoc on each) |
-| assertion count is exactly two | **present** — `NFCCardTransport`, `SecureMessagingWrapper`. `CCIDCardTransport` adds none: it holds no platform handle at all, only a `CCIDBulkLink` and an `AtomicInteger`, and both transports assert by reflection that they have no mutable field. **The residual `UsbDeviceConnection` question is raised on `UsbCCIDBulkLink` and is deliberately left as a review question rather than answered** — see the note below |
+| assertion count is exactly three | **present** — `NFCCardTransport` (1 of 3), `SecureMessagingWrapper` (2 of 3) and `UsbCCIDBulkLink` (3 of 3). `CCIDCardTransport` adds none: it holds no platform handle at all, only a `CCIDBulkLink` and an `AtomicInteger`, and both transports assert by reflection that they have no mutable field. **The third was RAISED on `UsbCCIDBulkLink` as a review question rather than added unilaterally, and has since been reviewed and APPROVED** — see §1.1a below for the ruling and where the argument lives. Pinned by `ThreadSafetyAssertionCountTest`, which names all three and fails if a fourth type acquires one |
+
+### §1.1a — the third assertion: the ruling, and where the argument lives
+
+**RAISED, THEN REVIEWED, THEN APPROVED — and that order is the point.** A
+previous revision of this document ended the row above with *"a reviewer should
+decide whether that counts as a third assertion. This repository has not decided
+it."* It has now been decided: **yes.** `UsbCCIDBulkLink` carries assertion 3 of
+3, and the argument is written beside the code, in the same shape as the other
+two, in the KDoc on that class.
+
+**The reason is not a new licence — it is the same reason the other two rest
+on**, and it was approved for that reason and no other:
+
+1. **`UsbDeviceConnection` has no documented thread safety**, exactly as
+   `IsoDep` has none and `NFCISO7816Tag` on the twin has none. That is a
+   platform fact, not a choice this library made and not a standard it lowered.
+   No supported call returns a handle with a stated guarantee.
+2. **The seam confines it.** `UsbCCIDBulkLink` holds three `val`s and nothing
+   else, so the asserted surface is twenty lines. `CCIDCardTransport` above it
+   holds no platform handle and makes no claim — it holds a `CCIDBulkLink`,
+   which in a test is a plain object.
+3. **One owner at a time is guaranteed ABOVE it**, by `DirectCardConnection`
+   refusing a concurrent `withTransport`. That refusal is load-bearing for this
+   assertion, and it is not a convenient observation: the twin's ceremony suite
+   planted mutations that only a single-owner channel survives — a second PACE
+   run whose keys never replace the first, a send-sequence counter that does not
+   advance, and one instruction slipping past the established channel — and
+   every one was caught.
+
+**The counts, per repository, because they differ and both are stated:**
+
+| Repository | Assertions | Which |
+|---|---|---|
+| `eidkit-android` | **three** | `NFCCardTransport`, `SecureMessagingWrapper`, `UsbCCIDBulkLink` |
+| `eidkit-ios` | **two** | `NFCCardTransport`, `SecureMessagingWrapper` |
+
+iOS ships two and not three because it has no CCID transport to carry a third:
+CoreNFC is contactless-only and USB CCID is an Android-only capability. **A
+FOURTH APPEARING IN EITHER REPOSITORY IS A REVIEW QUESTION, NOT A DETAIL.** The
+count exists so that a further assertion cannot quietly become uncounted, and it
+moved in both manifests in the same review as the code.
 
 `ByteArray` is the difference this platform has to pay for. Swift's `[UInt8]` is a
 value type and copies itself; a `ByteArray` does not, and Kotlin will not stop a
@@ -392,12 +433,15 @@ the contract:
   transport carries that list in its own KDoc. Everything else that used to be in
   this bullet is now executed.
 * **`UsbDeviceConnection` has no thread-safety documentation either**, which is
-  the same position `IsoDep` leaves `NFCCardTransport` in. §1.1 says a third
-  unchecked assertion is a review question and not a detail, so it is raised on
-  `UsbCCIDBulkLink` rather than settled: the seam confines it to a class holding
-  three `val`s, and `CCIDCardTransport` above it makes no claim about Android at
-  all. **A reviewer should decide whether that counts as a third assertion. This
-  repository has not decided it.**
+  the same position `IsoDep` leaves `NFCCardTransport` in. That question WAS
+  raised on `UsbCCIDBulkLink` rather than settled unilaterally, and it has now
+  been **reviewed and approved as assertion 3 of 3** — see §1.1a for the ruling
+  and the three claims it rests on. It is still recorded here as a place this
+  platform is weaker, because approving an assertion does not make it checkable:
+  the seam confines it to a class holding three `val`s, and nothing but review
+  will ever confirm it. **This repository carries three unchecked assertions
+  where the twin carries two**, and the difference is CCID, which the twin does
+  not have.
 * **Three hundred and forty-six tests**, up from two hundred and sixty-eight.
   Seventy-eight of the new ones are in `eidkit-android`, which had none, and they
   exist because the seams made the two transports reachable. The count exceeds

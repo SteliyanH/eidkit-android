@@ -22,7 +22,7 @@ import kotlin.concurrent.withLock
  * would have put an APDU on the wire in the clear, and nothing would have said
  * so.
  *
- * ## THREAD SAFETY — THE FIRST OF THE TWO ASSERTIONS NO COMPILER CAN CHECK
+ * ## THREAD SAFETY — ASSERTION 2 OF THE THREE NO COMPILER CAN CHECK
  *
  * This type is safe to publish, and it carries an assertion. Two claims, which
  * must be kept apart (docs/API-NAMES.md §1.1):

@@ -50,7 +50,7 @@ import java.io.IOException
  *
  * One `val`, no mutable state of its own. The residual claim — that an `IsoDep`
  * carrying no thread-safety documentation is safe to hand across a thread — is
- * assertion 1 of 2 and is argued on `NFCCardTransport`, where a reviewer looking
+ * assertion 1 of 3 and is argued on `NFCCardTransport`, where a reviewer looking
  * for the library's unchecked assertions will find it.
  */
 public class IsoDepNFCLink(private val isoDep: IsoDep) : NFCLink {

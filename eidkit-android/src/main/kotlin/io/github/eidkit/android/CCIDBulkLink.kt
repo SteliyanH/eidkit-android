@@ -40,7 +40,9 @@ package io.github.eidkit.android
  * ## Thread safety (docs/API-NAMES.md §1.1)
  *
  * As for `NFCLink`: constructed on one thread, used on another, one transfer in
- * flight at a time because `DirectCardConnection` refuses overlap.
+ * flight at a time because `DirectCardConnection` refuses overlap. The
+ * implementation that holds a real `UsbDeviceConnection` — `UsbCCIDBulkLink` —
+ * carries assertion 3 of 3, argued on that class.
  */
 public interface CCIDBulkLink {
 

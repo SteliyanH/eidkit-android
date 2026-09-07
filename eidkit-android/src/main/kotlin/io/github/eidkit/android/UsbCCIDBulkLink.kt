@@ -19,22 +19,62 @@ import io.github.eidkit.core.TransportError
  * header, no length, no sequence number and no state: all of that is in
  * `CCIDFrame` and `CCIDCardTransport`, above the seam, under test.
  *
- * ## Thread safety, and the question a reviewer should ask
+ * ## THREAD SAFETY — ASSERTION 3 OF 3, AND IT WAS RAISED BEFORE IT WAS WRITTEN
  *
- * docs/API-NAMES.md §1.1 says exactly two types in this library carry an
- * assertion no compiler can check, and that **a third is a review question, not
- * a detail**. So: `UsbDeviceConnection` has no thread-safety documentation, the
- * same position `IsoDep` leaves `NFCCardTransport` in.
+ * This class carries the THIRD of the three assertions no compiler can check
+ * (docs/API-NAMES.md §1.1). It was raised on this file as a review question
+ * rather than added unilaterally, because §1.1 says a further assertion is a
+ * review question and not a detail, and it has since been REVIEWED AND
+ * APPROVED. The count moved from two to three in the same review, in both
+ * repositories' manifests, so that a FOURTH is the next review question. The
+ * count exists to make drift visible and is worthless the moment an assertion
+ * becomes uncounted.
  *
- * The seam is what keeps the count at two, and the argument is worth checking
- * rather than taking. `CCIDCardTransport` holds no platform handle at all — it
- * holds a [CCIDBulkLink], which in a test is a plain object — so it makes no
- * claim about Android and carries no assertion. THIS class holds the handle, and
- * it holds three `val`s and nothing else. The residual claim is the same claim
- * `NFCCardTransport` already argues, about a different platform type, and it is
- * confined to the twenty lines below rather than spread through a protocol
- * implementation. **It is raised here rather than answered, and it belongs in
- * the review that reads this file.**
+ * **The reason is not a new licence. It is the same reason the other two rest
+ * on.** `UsbDeviceConnection` has no thread-safety documentation of any kind —
+ * exactly the position `IsoDep` leaves `NFCCardTransport` in on this platform,
+ * and exactly the position `NFCISO7816Tag` leaves the iOS twin's
+ * `NFCCardTransport` in, where it is an `@objc` protocol that predates the
+ * annotation and has never been audited. That is a PLATFORM FACT, not a choice
+ * this library made and not a standard it lowered. There is no supported call
+ * that returns a handle with a stated guarantee, and no wrapper can manufacture
+ * one the platform does not make. The limit does not go away; the only question
+ * is who writes the assertion, and writing it once here, beside the argument,
+ * is strictly better than every host writing it in application code.
+ *
+ * The argument, in three independently checkable claims — the same three
+ * `NFCCardTransport` makes, about a different platform type:
+ *
+ *  1. this class adds **no mutable state of its own** — [connection], [bulkOut]
+ *     and [bulkIn] are three `val`s and there is nothing else. The assertion
+ *     covers the `UsbDeviceConnection` reference and nothing else;
+ *  2. **the seam confines it.** The handle has exactly one user from the moment
+ *     it is wrapped: the host runs the `UsbManager` permission flow, claims the
+ *     interface, hands the connection over, and does not use it again.
+ *     `CCIDCardTransport` above this class holds NO platform handle — it holds
+ *     a [CCIDBulkLink], which in a test is a plain object — so it makes no
+ *     claim about Android and carries no assertion of its own. The whole of the
+ *     asserted surface is the twenty lines below, not a protocol
+ *     implementation;
+ *  3. **at most one transfer is in flight**, because `DirectCardConnection`
+ *     refuses a second concurrent `withTransport`.
+ *
+ * **CLAIM 3 IS LOAD-BEARING AND HAS BEEN SHOWN TO BE.** It is not a convenient
+ * observation: it is the claim the other two assertions also rest on, and the
+ * iOS twin's ceremony suite demonstrated it by planting mutations that only a
+ * single-owner channel survives — a second PACE run whose keys never replace
+ * the first, a send-sequence counter that does not advance, and one instruction
+ * slipping past the established channel. Each was caught. Two operations
+ * interleaved on one connection break the same state in the same way here, and
+ * they are refused one layer up rather than tolerated here.
+ *
+ * The residual risk is exactly one thing, and it is worth stating to a host: a
+ * host that keeps its own reference to the `UsbDeviceConnection` and uses it
+ * alongside an operation. That host has a bug against the platform's own
+ * single-claim model too, and nothing written on this class could have saved
+ * it.
+ *
+ * **A FOURTH ASSERTION APPEARING IN EITHER REPOSITORY IS A REVIEW QUESTION.**
  */
 public class UsbCCIDBulkLink(
     private val connection: UsbDeviceConnection,

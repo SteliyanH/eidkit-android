@@ -77,12 +77,27 @@ public data class CardTransportCapabilities(
  *     contract is about MEMORY safety, not about protocol reentrancy. A card is
  *     a single-session device and nothing here changes that.
  *
- * Exactly two types in this library carry an assertion no compiler can check:
- * `NFCCardTransport` in `eidkit-android` (an ordinary Java `IsoDep` object with
- * no thread-safety documentation, the exact position CoreNFC leaves iOS in) and
- * `SecureMessagingWrapper` (it guards a `SecureMessaging` that deliberately does
- * NOT claim shareability). **A third assertion appearing in either repository is
- * a review question, not a detail.**
+ * Exactly THREE types in this library carry an assertion no compiler can check,
+ * and all three rest on the same two facts — a platform type with no documented
+ * thread safety, and a single owner guaranteed above them:
+ *
+ *  1. `NFCCardTransport` in `eidkit-android` (an ordinary Java `IsoDep` object
+ *     with no thread-safety documentation, the exact position CoreNFC leaves
+ *     iOS in);
+ *  2. `SecureMessagingWrapper` (it guards a `SecureMessaging` that deliberately
+ *     does NOT claim shareability);
+ *  3. `UsbCCIDBulkLink` in `eidkit-android` (`UsbDeviceConnection` has no
+ *     thread-safety documentation either). **This one was RAISED as a review
+ *     question and then reviewed and approved**, which is the process §1.1
+ *     describes working rather than being bypassed; the count moved with it, in
+ *     both repositories' manifests, in the same review.
+ *
+ * The iOS twin ships TWO, not three: it has no CCID transport to carry the
+ * third, because CoreNFC is contactless-only. The count is per repository and
+ * the manifests state both numbers.
+ *
+ * **A FOURTH ASSERTION APPEARING IN EITHER REPOSITORY IS A REVIEW QUESTION, NOT
+ * A DETAIL.** The count exists so that a further one cannot become uncounted.
  */
 public interface CardTransport {
     public val capabilities: CardTransportCapabilities

@@ -100,13 +100,15 @@ import java.util.concurrent.atomic.AtomicInteger
  *
  * ## Thread safety (docs/API-NAMES.md §1.1)
  *
- * NO ASSERTION IS CARRIED HERE, and the assertion count stays at two. This class
- * holds no platform handle: it holds a [CCIDBulkLink], which in a test is a
- * plain object. Every property is a `val` of an immutable type except the
- * sequence source, which is an `AtomicInteger` — an already-safe type, claimed
- * and advanced in one step, so two callers cannot be given the same number. The
- * residual claim about `UsbDeviceConnection` belongs to `UsbCCIDBulkLink`, is
- * argued there, and is raised there as a review question rather than settled.
+ * NO ASSERTION IS CARRIED HERE, and this class is the reason the third one is as
+ * small as it is. It holds no platform handle: it holds a [CCIDBulkLink], which
+ * in a test is a plain object. Every property is a `val` of an immutable type
+ * except the sequence source, which is an `AtomicInteger` — an already-safe
+ * type, claimed and advanced in one step, so two callers cannot be given the
+ * same number. The claim about `UsbDeviceConnection` belongs to
+ * `UsbCCIDBulkLink`, is argued there, and is **assertion 3 of 3** — raised there
+ * as a review question, and since reviewed and approved, with the count moved in
+ * both repositories' manifests in the same review.
  *
  * @param link the bulk endpoint pair. The `UsbDeviceConnection` constructor
  *   below is what a host normally calls.
