@@ -66,3 +66,20 @@ keyReferenceBinding|eidkit-core/src/test/kotlin/io/github/eidkit/TestSupport.kt|
 # because the line mentions a key type and "ec" reads as a byte.
 keyReferenceBinding|eidkit-core/src/test/kotlin/io/github/eidkit/InterpreterTest.kt|EC|The wire string "ec" — the NAME of a key TYPE, which is two-character hex by coincidence. The tests on those lines assert that the REFERENCE comes from the profile and the SLOT from the caller, which is the opposite of a compiled-in key reference.
 keyReferenceBinding|eidkit-core/src/test/kotlin/io/github/eidkit/ProfileLoaderTest.kt|EC|The wire string "ec" — the NAME of a key TYPE, as above. The lines that match are asserting which key slots a fictional profile declares.
+
+# ── The specification corpus, and the two things pinning it needs ─────────
+# `Fixtures/spec-known-answer-vectors.json` is a SHARED ARTEFACT held
+# byte-identical to the eidkit-ios copy, and it lives at the repository root for
+# the same reason Schema/ does: the `unexplainedByteRun` rule is scoped to
+# eidkit-*/src/, and a file that is nothing but published known-answer vectors
+# produces 668 findings there — RFC 4493 keys and messages, SP 800-38A blocks,
+# the ICAO Appendix D transcript, and document edition years. None is a card
+# constant, and the control that replaces the scan is the stronger one this
+# repository already applies to the schema: SpecVectorCorpusTest pins its
+# SHA-256, and a digest cannot be argued with.
+#
+# The two entries below are about the TEST that does the pinning, not about the
+# corpus.
+
+unexplainedByteRun|eidkit-core/src/test/kotlin/io/github/eidkit/SpecVectorCorpusTest.kt|3DD6E6CB8F484538D0191C9B1727243AD9487CE36F7553274AD6768CEBA1B462|SHA-256 of Fixtures/spec-known-answer-vectors.json, taken from eidkit-ios. A 32-byte digest, not a card constant; it is the anti-drift control that holds the two platforms to identical known-answer vectors. Same reason as the two schema and template digests above.
+keyReferenceBinding|eidkit-core/src/test/kotlin/io/github/eidkit/SpecVectorCorpusTest.kt|02|The corpus GROUP NAME "paceKeyAgreement" beside its vector count of 2. The rule fires because "paceKey" matches its key-reference pattern; there is no key reference on that line and there is none anywhere in the corpus, which is entirely published RFC, NIST, ICAO and TR-03110 test vectors. Same shape as the CardKeyType "ec" entries above: a NAME that happens to match, not a value.

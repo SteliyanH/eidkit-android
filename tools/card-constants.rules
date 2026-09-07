@@ -89,6 +89,18 @@ run  unexplainedByteRun  3  decimal  ^eidkit-(core|android)/src/.*\.(kt|kts|java
 # SharedArtefactParityTest pins the SHA-256 of the whole file against the iOS
 # copy, so ANY edit — a smuggled identifier included — fails the build and names
 # the file. A byte-run scan can be argued with; a digest cannot.
+#
+# THE SPECIFICATION CORPUS IS THE SECOND ARTEFACT OF THAT KIND, AND IT IS OUT OF
+# SCOPE FOR THE SAME REASON AND UNDER THE SAME STRONGER CONTROL.
+# Fixtures/spec-known-answer-vectors.json is byte-identical to the eidkit-ios
+# copy and holds 94 known-answer vectors: RFC 4493 and SP 800-38B CMAC values,
+# SP 800-38A mode blocks, the ICAO 9303 Appendix D transcript, the TR-03110 PACE
+# worked example and RFC 5639 curve parameters. Scanned under eidkit-*/src/ it
+# produces 668 findings and not one of them is a card constant — they are test
+# vectors and document edition years. It therefore lives at the repository root
+# beside Schema/, outside this rule's scope, and SpecVectorCorpusTest pins its
+# SHA-256 against the iOS copy. A vector that changed on one platform only fails
+# that pin, which is the entire reason for holding the two byte-identical.
 
 
 # ── Unexplained byte literals in prose and in commit messages ─────────────

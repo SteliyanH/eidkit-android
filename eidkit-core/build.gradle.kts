@@ -3,6 +3,28 @@ plugins {
     alias(libs.plugins.ktlint)
 }
 
+// THE SPECIFICATION CORPUS IS A SHARED ARTEFACT, AND IT LIVES AT THE REPOSITORY
+// ROOT FOR THE SAME REASON `Schema/` DOES.
+//
+// `Fixtures/spec-known-answer-vectors.json` is byte-identical to the eidkit-ios
+// copy at Tests/EIDKitTests/Fixtures/, and `SpecVectorCorpusTest` pins its
+// SHA-256. It is not stored under `eidkit-core/src/`, and that placement is a
+// decision rather than an accident: the constants gate's `unexplainedByteRun`
+// rule is scoped to `eidkit-(core|android)/src/`, and a file that is nothing but
+// published known-answer vectors produces 668 findings there — every one of them
+// a document edition year or an RFC 4493 test vector, none of them a card
+// constant. The control that replaces the scan is the STRONGER one the rules
+// file already names for the schema: a digest cannot be argued with.
+//
+// Adding it as a test resource root is what makes it loadable from the classpath
+// without a second copy. It is test-only and never reaches the published
+// artifact.
+sourceSets {
+    test {
+        resources.srcDir(rootProject.layout.projectDirectory.dir("Fixtures"))
+    }
+}
+
 kotlin {
     jvmToolchain(17)
 
