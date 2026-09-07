@@ -6,8 +6,11 @@ is the failure mode the contract exists to prevent. What lives here is the
 **ledger** — one row per contract type, saying whether this platform has it, and
 in what state.
 
-**Last verified against the source tree:** 2026-09-07 (transport and profile
-layers landed; the crypto half is still stubbed).
+**Last verified against the source tree:** 2026-09-07 (the cryptographic half
+landed: the block ciphers, both checksums, the key derivation, secure messaging,
+the PACE ceremony and the certificate reader. What remains stubbed is the WIRING
+— the card session's own commands, the operations layer and the two platform
+transports).
 **Contract revision covered:** the 2026-09-07 revision of the iOS document,
 including §1.1 (thread safety), §2.1 (the host owns the reader session) and §2.2
 (`CardSessionStatus` is two cases).
@@ -41,7 +44,7 @@ predecessor plus known-answer vectors from the published specification.
 | `ExtendedLengthAdapter` | **present** | `transport/wrappers/` — refuses an overlong body, clamps an extended Le on a short-only link |
 | `GetResponseWrapper` | **present** | `transport/wrappers/` — the 61xx chain, BOUNDED by `maxExchanges`, overridable per instance |
 | `WrongLengthRetryWrapper` | **present** | `transport/wrappers/` — 6Cxx, retried EXACTLY once |
-| `SecureMessagingWrapper` | **present** (guard), stub (`transceive`) | Lock, `install`, `remove`, `isEstablished` are real. |
+| `SecureMessagingWrapper` | **present** | Lock, `install`, `remove`, `isEstablished` and `transceive`. The session is claimed in one guarded step and used outside the lock, because holding a `ReentrantLock` across a suspension point deadlocks a dispatcher. Carries assertion 2 of 2. |
 | `RecordingWrapper` | **present** | Guarded mutation, snapshot `transcript`, and a failed exchange is not recorded. |
 | `LoggingWrapper` | **present** | Header, two lengths and status word. Never a body. |
 | `ReplayTransport` | **present** | Cursor claimed and advanced as one step, before the divergence check. |
@@ -61,7 +64,7 @@ predecessor plus known-answer vectors from the published specification.
 | `RecordingWrapper` guards its mutation and returns a snapshot | **present**, pinned by `ThreadSafetyContractTest` |
 | `ReplayTransport` claims and advances its cursor as one step | **present** |
 | `SecureMessagingWrapper` reads and writes its one mutable field only under its lock, at all four sites | **present** |
-| `SecureMessaging` does NOT claim shareability | **present** (a refusal, so it is present by being absent) |
+| `SecureMessaging` does NOT claim shareability | **present** (a refusal, so it is present by being absent). Its keys and counter are copied in; `sendSequenceCounter` is copied out. |
 | `DirectCardConnection` refuses overlap; `statuses` is a snapshot | **present**, pinned by `ThreadSafetyContractTest` |
 | `EIDReader` publishable with nothing asserted | **present** |
 | `CardSession`, `StepInterpreter`, `PACEHandler`, `SecureMessaging` NOT publishable | **present** (stated in KDoc on each) |
@@ -137,20 +140,52 @@ with its own byte-parity harness.
 
 | Contract name | Status |
 |---|---|
-| `PACEHandler` (`doPACE`, `hashChallenge`) | stub |
+| `PACEHandler` (`doPACE`, `hashChallenge`) | **present** — the four steps of TR-03110-3 §3.2 |
 | `PACEChannel` (all three members) | **present** — it is an interface with no body to port |
-| `PACEInfo` and its ten `getX()` accessors | stub — divergence 3, the accessors are kept |
+| `PACEInfo` and its `getX()` accessors | **present** — divergence 3, the accessors are kept |
+| `PACEPrivateKeySource` | **present**, **internal** — the two values §3.2.2 and §3.2.3 require to be random. Default is the CSPRNG; using it logs by role and never by value |
 | `PACEMappingType`, `HashAlgorithm`, `SecureMessagingAlgorithm` | **present** |
-| `SecurityInfo` | stub |
-| `CardAccess` | stub — decodes DER with BouncyCastle; must NOT grow an `ASN1Item` equivalent |
-| `SecureMessaging` (`protect`, `unprotect`) | stub |
-| `SecureMessagingSessionKeyGenerator` and its `Mode` | **present** (`Mode`), stub (`deriveKey`, `getHash`) |
-| `constantTimeEquals` | **present** — `MessageDigest.isEqual` |
+| `SecurityInfo` | **present** — the published PACE object identifier tree |
+| `CardAccess` | **present** — splits the container by hand, decodes each element with BouncyCastle. Has NOT grown an `ASN1Item` equivalent and must not |
+| `SecureMessaging` (`protect`, `unprotect`) | **present** — checked against the published ICAO Appendix D transcript in both directions |
+| `SecureMessagingSessionKeyGenerator` and its `Mode` | **present** |
+| `constantTimeEquals` | **present** — `MessageDigest.isEqual`, and it now has its two callers |
 | finite-field PACE | **deliberately out of scope**, declared in KDoc on `PACEHandler` |
 
-`constantTimeEquals` exists before anything that uses it, on purpose: the open
-item in the contract's §5 is that this platform's `checkMac` compares with
-`ByteArray.contentEquals`. The replacement is here waiting.
+Everything in this section is checked against `Fixtures/spec-known-answer-vectors.json`,
+the 94-vector corpus held byte-identical to the eidkit-ios copy and pinned by
+SHA-256 in `SpecVectorCorpusTest`.
+
+**Three return types differ from the scaffold, and each is recorded here rather
+than in the contract, because the contract names methods and not types:**
+
+1. `SecureMessagingSessionKeyGenerator.deriveKey` returns `ByteArray`, not
+   `SecretKey`. Every consumer is a byte-level primitive; a `SecretKeySpec` needs
+   a JCE algorithm-name string, which is the coupling the twin's defect 8 is
+   about; and a `SecretKey` implies a provider-managed key object, which this is
+   not. The octets are identical to the twin's.
+2. `PACEInfo.getParameterSpec()` returns `String`, not `Any`. The twin returns an
+   OpenSSL NID and the Kotlin equivalent of a NID is the curve's standard NAME.
+   `Any` would have forced a cast to a BouncyCastle type, and no BouncyCastle type
+   may appear in this library's signatures.
+3. `PACEInfo.createMappingKey()` keeps `Any`, which IS the Kotlin spelling of the
+   twin's `OpaquePointer`: an opaque handle a caller passes back and never looks
+   inside. There is no `getVersion()` method — the public `version` property
+   already compiles to that JVM getter, and declaring both is a platform clash.
+
+`constantTimeEquals` was written before anything used it, on purpose: the open
+item in the contract's §5 was that the predecessor's `checkMac` compared with
+`ByteArray.contentEquals`. **It now has both its callers** — the DO'8E'
+verification in `SecureMessaging.unprotect` and the chip's authentication token in
+PACE step 4 — and the open item is closed.
+
+**ONE DIFFERENCE FROM THE TWIN IN THIS SECTION, STATED RATHER THAN HIDDEN.**
+Finite-field PACE is refused at the same NAMED step — `keyExchange`, with a reason
+naming the real cause — but detected before step 2. iOS implements the
+finite-field mapping and refuses two steps later. Implementing a mapping whose
+only consumer immediately refuses would be exactly the untested branch on the most
+security-sensitive page that the declared boundary exists to avoid. The error a
+caller sees is identical.
 
 ---
 
@@ -161,7 +196,7 @@ item in the contract's §5 is that this platform's `checkMac` compares with
 | `EIDReader` and its five methods | **present** (shape), stub (bodies) |
 | `SignedChallenge`, `CertificateChain` | **present**, including the Base64 conveniences |
 | `StandardOperation`, `NativeOperationName`, `ContextKey` | **present** — wire strings pinned by `MirroredNamesTest` |
-| `StandardNativeOperations` | stub |
+| `StandardNativeOperations` | stub — it is WIRING between the interpreter and the now-present engines, not cryptography |
 
 `newPin` on `unblockCard` and `keyType` on `signChallenge` have no defaults. Both
 were hard-coded in a predecessor and both are named in the KDoc as such.
@@ -172,16 +207,35 @@ were hard-coded in a predecessor and both are named in the KDoc as such.
 
 | Contract name | Status |
 |---|---|
-| `CardCertificate` and all twelve members | stub — every format decision is written into its KDoc |
+| `CardCertificate` and all twelve members | **present** — the three format decisions, the trailing-bytes check and the negative matrix all have tests |
 | `CertificateField` | **present** |
 | `OpenSSLUtils`, `OpenSSLError`, `OSSLParameter` | **iOS only** — no counterpart here, and none is wanted |
 | `X509Wrapper` | **deleted** — must not be regrown |
 
 The three format decisions (`serialNumber` signed magnitude in uppercase hex,
 `notBefore`/`notAfter` as instants, RFC 4514 names with non-ASCII NOT escaped),
-the trailing-bytes check and the negative matrix are all stated on the type. The
-BouncyCastle-specific hazard — `ASN1InputStream` leaving trailing data unread —
-is named where OpenSSL's `d2i_X509` is named on the other side.
+the trailing-bytes check and the negative matrix are all stated on the type and
+each has its own test. The BouncyCastle-specific hazard — `ASN1InputStream`
+leaving trailing data unread — is closed twice over, and a SECOND one was found
+during the port: **BouncyCastle's `Certificate` is lazy**, so `getInstance`
+accepts a SEQUENCE of the right shape and a corruption deep inside escapes from
+`certificate.subject` long after the parse returned. Field extraction happens
+inside the guard for that reason.
+
+`fingerprintOf` and `pemOf` are public on the companion and take raw bytes, so a
+certificate this reader REFUSES can still be identified and exported. A caller
+reporting "the card sent something I cannot read" needs to be able to say which
+something.
+
+**THE ONE PLACE THIS WAVE IS WEAKER THAN THE TWIN.** The twin renders
+distinguished-name attribute types and algorithm names through OpenSSL's
+`OBJ_nid2sn` and `OBJ_nid2ln`. This platform cannot call those and BouncyCastle
+spells some of them differently — `SERIALNUMBER` where OpenSSL says
+`serialNumber`. `CardCertificate` therefore carries its own tables written to
+OpenSSL's spelling, and **nothing in this repository can prove the two agree.**
+The tests pin this platform's rendering so it cannot drift silently; agreement
+with the twin needs real certificates on both platforms and belongs on the proof
+ladder's card rung.
 
 ---
 
@@ -194,9 +248,22 @@ is named where OpenSSL's `d2i_X509` is named on the other side.
 `ASN1Item` and `SimpleASN1DumpParser`; a second certificate parser; a
 `writingCard` status; a union error type.
 
-**Not present yet, expected:** a BouncyCastle-backed equivalent of the
-certificate-reading helpers, which is not part of the shared surface and needs no
-mirrored name.
+**Not present yet, expected:** nothing in the cryptographic half. The
+BouncyCastle-backed certificate-reading helpers landed as private members of
+`CardCertificate` rather than as a separate type, which is a narrower surface
+than the twin's `OpenSSLCertificateReader` and needs no mirrored name.
+
+**Present, internal, and NOT part of the shared surface:** the block ciphers
+(`aesEncrypt`, `aesDecrypt`, `aesECBEncrypt`, `tripleDESEncrypt`,
+`tripleDESDecrypt`, `desEncrypt`, `desDecrypt`), the two checksums (`mac`,
+`desMAC`, `aesMAC`), the digests (`calcHash`, `calcSHA1Hash`) and the byte helpers
+(`pad`, `unpad`, `xor`, `asn1Length`, `toAsn1Length`, `wrapDO`, `unwrapDO`). **The
+NAMES are the twin's, letter for letter, so a reviewer reading both sides finds
+the same function; only the VISIBILITY differs.** The twin makes them public
+because its file layout put them in a shared module before the surface was written
+down; `explicitApi()` here means anything public becomes part of a contract the
+other platform would have to carry. A narrower surface is not a divergence worth an
+entry in the contract.
 
 ---
 
@@ -233,7 +300,19 @@ the contract:
 * **`NFCCardTransport` and `CCIDCardTransport` are unreachable from any JVM
   test**, exactly as `NFCCardTransport` is on iOS. That is why they are alone in
   a separate module and why they are as thin as they are.
-* **One hundred and forty-five tests**, up from nineteen. The iOS twin has 238.
-  The gap is now the crypto half — PACE, secure messaging, the certificate
-  reader and the card session's own commands — which waits on the known-answer
-  vector corpus. The number is still the honest measure.
+* **Two hundred and twenty-three tests**, up from one hundred and forty-five. The
+  iOS twin has 238. The gap is no longer the cryptographic half — that landed
+  behind the same 94-vector corpus the twin uses, held byte-identical and pinned
+  by SHA-256 — but the WIRING: the card session's own commands, the operations
+  layer and the two platform transports. The number is still the honest measure.
+* **The `bouncycastle`-provenance vectors are weaker evidence HERE than on the
+  twin.** There BouncyCastle was a vector generator in a scratch harness and
+  OpenSSL was the implementation, so those vectors were an independent oracle.
+  Here BouncyCastle is the shipped provider, so they pin the wiring, the
+  encodings and the argument order but are not independent evidence about a
+  primitive. `secureMessagingAES` is the one group with no published anchor at
+  all — the corpus says so in its own words — and
+  `SpecVectorCorpusTest.onlyTheAESSecureMessagingGroupLacksAPublishedAnchor`
+  names it so a second one cannot appear quietly.
+* **No card proof.** A green CI run is not card proof and must never be described
+  as such.
