@@ -13,6 +13,9 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
+import java.io.ByteArrayInputStream
+import java.io.IOException
+import java.io.InputStream
 
 /**
  * THE LOADER'S WHOLE VALUE IS THAT IT SAYS NO, so these tests are mostly about
@@ -365,6 +368,91 @@ class ProfileLoaderTest {
         val depth = 5000
         val json = "[".repeat(depth) + "]".repeat(depth)
         assertTrue(assertProfileError { Fixtures.profile(json) } is ProfileError.NotValidJSON)
+    }
+
+    // ── The stream overload, which is divergence 2 ───────────────────────
+
+    /**
+     * A STREAM THAT FAILS MID-READ RAISES ITS OWN FAILURE, UNCHANGED.
+     *
+     * `load(stream)` is DELIBERATELY UNTYPED (docs/API-NAMES.md §3.1) where
+     * `load(data)` beside it is typed, and this is the reason: it does I/O.
+     * "The asset could not be read" is not a fact about the profile, and
+     * wrapping it in a `ProfileError` would be a lie about what went wrong — the
+     * host would be told its profile is malformed when its asset stream broke.
+     *
+     * The assertion is on IDENTITY, not on type: the very object the stream threw
+     * reaches the caller, so nothing between them rewrapped or re-created it.
+     */
+    @Test
+    fun aStreamThatThrowsMidReadRaisesItsOwnFailureUnchanged() {
+        val thrown = IOException("the asset stream broke halfway through")
+        val stream = object : InputStream() {
+            private val prefix = Fixtures.EXAMPLE_CARD.toByteArray(Charsets.UTF_8).copyOfRange(0, 40)
+            private var index = 0
+
+            override fun read(): Int {
+                if (index >= prefix.size) throw thrown
+                return prefix[index++].toInt() and 0xFF
+            }
+
+            override fun read(destination: ByteArray, offset: Int, length: Int): Int {
+                if (index >= prefix.size) throw thrown
+                val count = minOf(length, prefix.size - index)
+                prefix.copyInto(destination, offset, index, index + count)
+                index += count
+                return count
+            }
+        }
+
+        try {
+            CardProfileLoader.load(stream)
+            fail("a broken stream produced a profile")
+        } catch (caught: IOException) {
+            assertTrue("the caller receives the stream's OWN failure", caught === thrown)
+        }
+    }
+
+    /**
+     * A stream that simply ENDS early is a different thing, and is reported as
+     * one: the octets arrived, they are not a document, and that IS a fact about
+     * the profile.
+     */
+    @Test
+    fun aStreamThatEndsEarlyIsAProfileFailureAndNotAnIOFailure() {
+        val truncated = Fixtures.EXAMPLE_CARD.toByteArray(Charsets.UTF_8).copyOfRange(0, 60)
+        val error = assertProfileError { CardProfileLoader.load(ByteArrayInputStream(truncated)) }
+        assertTrue(error is ProfileError.NotValidJSON)
+    }
+
+    /** And a whole stream loads exactly what the byte-array overload does. */
+    @Test
+    fun aWholeStreamLoadsTheSameProfileAsTheByteArrayOverload() {
+        val bytes = Fixtures.EXAMPLE_CARD.toByteArray(Charsets.UTF_8)
+        val fromStream = CardProfileLoader.load(ByteArrayInputStream(bytes))
+        val fromBytes = CardProfileLoader.load(bytes)
+        assertEquals(fromBytes.cardIdentifier, fromStream.cardIdentifier)
+        assertEquals(fromBytes.operations.keys, fromStream.operations.keys)
+        assertEquals(fromBytes.files.keys, fromStream.files.keys)
+    }
+
+    /**
+     * A stream handed over in ONE-OCTET reads still loads, which is what an asset
+     * stream under memory pressure looks like.
+     */
+    @Test
+    fun aStreamThatYieldsOneOctetAtATimeStillLoads() {
+        val bytes = Fixtures.EXAMPLE_CARD.toByteArray(Charsets.UTF_8)
+        val dribbling = object : InputStream() {
+            private var index = 0
+            override fun read(): Int = if (index >= bytes.size) -1 else bytes[index++].toInt() and 0xFF
+            override fun read(destination: ByteArray, offset: Int, length: Int): Int {
+                if (index >= bytes.size) return -1
+                destination[offset] = bytes[index++]
+                return 1
+            }
+        }
+        assertEquals("example-card", CardProfileLoader.load(dribbling).cardIdentifier)
     }
 
     // ── Accepted content ─────────────────────────────────────────────────

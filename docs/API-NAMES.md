@@ -44,10 +44,10 @@ predecessor plus known-answer vectors from the published specification.
 | `ExtendedLengthAdapter` | **present** | `transport/wrappers/` — refuses an overlong body, clamps an extended Le on a short-only link |
 | `GetResponseWrapper` | **present** | `transport/wrappers/` — the 61xx chain, BOUNDED by `maxExchanges`, overridable per instance |
 | `WrongLengthRetryWrapper` | **present** | `transport/wrappers/` — 6Cxx, retried EXACTLY once |
-| `SecureMessagingWrapper` | **present** | Lock, `install`, `remove`, `isEstablished` and `transceive`. The session is claimed in one guarded step and used outside the lock, because holding a `ReentrantLock` across a suspension point deadlocks a dispatcher. Carries assertion 2 of 2. |
-| `RecordingWrapper` | **present** | Guarded mutation, snapshot `transcript`, and a failed exchange is not recorded. |
+| `SecureMessagingWrapper` | **present** | Lock, `install`, `remove`, `isEstablished` and `transceive`. The session is claimed in one guarded step and used outside the lock, because holding a `ReentrantLock` across a suspension point deadlocks a dispatcher. Carries assertion 2 of 2. Its place in the ASSEMBLED chain — 61xx below it, recording above it — is pinned by `TransportWrapperTest`. |
+| `RecordingWrapper` | **present** | Guarded mutation, snapshot `transcript`, and a failed exchange is not recorded. The GUARD, as distinct from the snapshot, is pinned under genuine parallel callers. |
 | `LoggingWrapper` | **present** | Header, two lengths and status word. Never a body. |
-| `ReplayTransport` | **present** | Cursor claimed and advanced as one step, before the divergence check. |
+| `ReplayTransport` | **present** | Cursor claimed and advanced as one step, before the divergence check — pinned under contention, by counting rather than by reading the field. |
 | `TranscriptEntry` | **present** | Arrays copied in and out. |
 | `CommandAPDU` | **present** | Codec for all seven ISO cases; an empty body normalises to absent, as CoreNFC does. |
 | `ResponseAPDU` | **present** | Same. |
@@ -61,8 +61,8 @@ predecessor plus known-answer vectors from the published specification.
 |---|---|
 | `CardTransport` / `CardTransportWrapper` state the obligation in KDoc, in the contract's own words | **present** |
 | four pure decorators own nothing but `base` | **present** |
-| `RecordingWrapper` guards its mutation and returns a snapshot | **present**, pinned by `ThreadSafetyContractTest` |
-| `ReplayTransport` claims and advances its cursor as one step | **present** |
+| `RecordingWrapper` guards its mutation and returns a snapshot | **present**, pinned by `ThreadSafetyContractTest` — the snapshot by construction and the GUARD under contention |
+| `ReplayTransport` claims and advances its cursor as one step | **present**, pinned under contention. Removing either guard fails exactly the test that names it |
 | `SecureMessagingWrapper` reads and writes its one mutable field only under its lock, at all four sites | **present** |
 | `SecureMessaging` does NOT claim shareability | **present** (a refusal, so it is present by being absent). Its keys and counter are copied in; `sendSequenceCounter` is copied out. |
 | `DirectCardConnection` refuses overlap; `statuses` is a snapshot | **present**, pinned by `ThreadSafetyContractTest` |
@@ -146,7 +146,7 @@ that is how a Kotlin caller receives a failure.
 |---|---|
 | `CardProfile` and all ten members | **present** |
 | `CardProfileLoader.load(data)` | **present** |
-| `CardProfileLoader.load(stream)` | **present** — divergence 2, the assets-are-streams one |
+| `CardProfileLoader.load(stream)` | **present** — divergence 2, the assets-are-streams one. A stream that fails MID-READ raises its own `IOException`, unwrapped and by identity; a stream that merely ENDS early is a `ProfileError`, because that is a fact about the profile |
 | `CardProfileLoader.template()` | **present** — resource path pinned by `SharedArtefactParityTest` |
 | `ProfileFile`, `ProfileCredential`, `ProfileKey`, `ProfileKeySlot`, `ProfileOperation`, `ProfileStep` | **present** |
 | `ProfileValue`, `RuntimeValue`, `OperationContext`, `NativeOperation` | **present** |
@@ -155,7 +155,7 @@ that is how a Kotlin caller receives a failure.
 | `StatusWordMapping` | **present** |
 | `StatusWordTable` | **present** — `includeISODefaults = false` builds a table that knows ONLY what it was given |
 | `StepInterpreter` | **present** — `run` dispatches every step kind; the card-touching ones reach `CardSession` stubs |
-| `JSONCursor`, `JSONValue` | **present** — **internal on both platforms**, never API. This platform also owns the PARSER: `eidkit-core` may not import `android.*`, so `org.json` is unavailable and the JDK ships none. |
+| `JSONCursor`, `JSONValue` | **present** — **internal on both platforms**, never API. This platform also owns the PARSER: `eidkit-core` may not import `android.*`, so `org.json` is unavailable and the JDK ships none, so nobody else's hardening applies to it. `JSONParserFuzzTest` covers lone surrogates, OBJECT nesting (a different recursion from the array one) and the `Int` boundary. |
 
 `CardKeyType` carries no byte value, and `MirroredNamesTest.cardKeyTypeCarriesNoByteValue`
 asserts it by enumerating the type's fields — because the predecessors put the
@@ -358,7 +358,7 @@ the contract:
 * **`NFCCardTransport` and `CCIDCardTransport` are unreachable from any JVM
   test**, exactly as `NFCCardTransport` is on iOS. That is why they are alone in
   a separate module and why they are as thin as they are.
-* **Two hundred and forty-seven tests**, up from two hundred and twenty-three.
+* **Two hundred and sixty-eight tests**, up from two hundred and twenty-three.
   The iOS twin has 238. The count now exceeds the twin's, and that is NOT a claim
   to be ahead: what remains unported here is the two platform transports, and
   what the extra tests buy is a ceremony suite the twin does not have. The number

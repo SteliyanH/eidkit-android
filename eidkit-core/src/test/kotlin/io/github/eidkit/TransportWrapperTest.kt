@@ -5,6 +5,9 @@ package io.github.eidkit
 
 import io.github.eidkit.core.StatusWord
 import io.github.eidkit.core.TransportError
+import io.github.eidkit.protocols.SecureMessaging
+import io.github.eidkit.protocols.SecureMessagingAlgorithm
+import io.github.eidkit.transport.CardTransport
 import io.github.eidkit.transport.CardTransportCapabilities
 import io.github.eidkit.transport.CardTransportChain
 import io.github.eidkit.transport.CommandAPDU
@@ -372,10 +375,151 @@ class TransportWrapperTest {
         assertEquals(3, raw.sent.size)
     }
 
+    // ── Secure messaging, through the ASSEMBLED chain ────────────────────
+    //
+    // THE STAGE HAD NO CHAIN-ORDER TEST WHILE IT WAS A STUB, AND THIS IS IT.
+    // The order the chain assembles in is a set of claims about WHERE each
+    // stage sits relative to secure messaging, and every one of them is
+    // observable only when the stage actually protects something:
+    //
+    //   * the 61xx chaining is BELOW it, so a protected response split across
+    //     two exchanges is reassembled and THEN unprotected — not unprotected
+    //     twice, which would advance the counter twice and fail the checksum;
+    //   * the recorder is ABOVE it, so a transcript is the LOGICAL conversation
+    //     and not the wire. That is what makes a transcript worth reading, and
+    //     on a real card it is exactly why one must never be committed here.
+
+    /** Invented session keys. They belong to no card and to no ceremony. */
+    private fun sessionKey(seed: Int): ByteArray = ByteArray(AES_KEY_OCTETS) { ((it * seed + seed) % 251).toByte() }
+
+    /**
+     * A card that speaks secure messaging and splits its answer over a 61xx
+     * chain, so both order claims are exercised by one exchange.
+     */
+    private class ProtectingCard(private val chip: ChipSecureMessaging, private val answer: ByteArray) : CardTransport {
+        override val capabilities = CardTransportCapabilities(
+            maxCommandLength = 65535,
+            maxResponseLength = 65536,
+            supportsExtendedLength = true,
+        )
+
+        val sent = mutableListOf<CommandAPDU>()
+        private var pending: ByteArray = ByteArray(0)
+
+        override suspend fun transceive(command: CommandAPDU): ResponseAPDU {
+            sent.add(command)
+            if (pending.isNotEmpty()) {
+                val rest = pending
+                pending = ByteArray(0)
+                return ResponseAPDU(rest, StatusWord.success)
+            }
+            val plain = chip.unprotectCommand(command)
+            check(plain.data == null) { "this card expects no command data" }
+            val protectedAnswer = chip.protectResponse(ResponseAPDU(answer, StatusWord.success))
+            val whole = protectedAnswer.data
+            val head = whole.copyOfRange(0, whole.size / 2)
+            pending = whole.copyOfRange(whole.size / 2, whole.size)
+            // spec-cite ISO 7816-4 §5.1.3 — 61xx, "response bytes still
+            // available", with SW2 saying how many are left.
+            return ResponseAPDU(head, StatusWord(0x61, pending.size.toByte()))
+        }
+    }
+
+    @Test
+    fun secureMessagingProtectsThroughTheAssembledChainAndTheRecorderSeesThePlainExchange() = runBlocking {
+        val encryptionKey = sessionKey(seed = 3)
+        val checksumKey = sessionKey(seed = 5)
+        val answer = ByteArray(40) { ((it * 7) % 251 + 1).toByte() }
+        val card = ProtectingCard(ChipSecureMessaging(encryptionKey, checksumKey), answer)
+
+        val chain = CardTransportChain(card, recording = true, logging = true)
+        chain.secureMessaging.install(
+            SecureMessaging(
+                algorithm = SecureMessagingAlgorithm.aes,
+                ksenc = encryptionKey,
+                ksmac = checksumKey,
+                ssc = SecureMessaging.zeroedCounter(SecureMessagingAlgorithm.aes),
+            ),
+        )
+        assertTrue("the stage is established once keys are installed", chain.secureMessaging.isEstablished)
+
+        val plain = readBinary(le = 256)
+        val response = chain.transport.transceive(plain)
+
+        // The caller sees the PLAIN answer. It can only be this if the chain
+        // reassembled the 61xx halves before unprotecting them: the chip's
+        // checksum covers the whole response and its counter advanced once.
+        assertArrayEquals("the caller gets the plain answer", answer, response.data)
+        assertTrue(response.statusWord.isSuccess)
+
+        // The card saw a PROTECTED command and then a GET RESPONSE. The chip
+        // verified the checksum on the first, so "protected" is not an
+        // assumption here — an unprotected command would have thrown.
+        assertEquals("the card saw two exchanges", 2, card.sent.size)
+        assertEquals(getResponseInstruction, card.sent[1].ins)
+        assertTrue(
+            "the class byte carries the secure messaging bits",
+            (card.sent[0].cla.toInt() and SECURE_MESSAGING_CLASS_BITS) == SECURE_MESSAGING_CLASS_BITS,
+        )
+        assertTrue("and the protected command carries data where the plain one had none", card.sent[0].data != null)
+
+        // THE RECORDER IS ABOVE THE STAGE. One entry, and it is the LOGICAL
+        // exchange: the command as the card session built it, and the response
+        // as the caller received it. Neither is what travelled.
+        val transcript = checkNotNull(chain.recorder).transcript
+        assertEquals("one logical exchange where the card saw two", 1, transcript.size)
+        assertArrayEquals(
+            "the transcript holds the PLAIN command, not the protected one",
+            plain.serialize(),
+            transcript.first().command,
+        )
+        assertArrayEquals(
+            "and the PLAIN response, not the protected one",
+            response.rawEncoding,
+            transcript.first().response,
+        )
+    }
+
+    /**
+     * REMOVING THE SESSION MAKES THE STAGE INERT AGAIN, IN PLACE.
+     *
+     * The stage is installed ONCE and is a wrapper rather than an `if` inside a
+     * send path — which is the whole reason the chain exists — so turning it off
+     * has to be the same operation in reverse, on the same object, with the chain
+     * unchanged around it.
+     */
+    @Test
+    fun removingTheSessionLeavesTheStageInertAndTheChainIntact() = runBlocking {
+        val raw = scripted(success(bytes(9)))
+        val chain = CardTransportChain(raw, recording = false, logging = false)
+        chain.secureMessaging.install(
+            SecureMessaging(
+                algorithm = SecureMessagingAlgorithm.aes,
+                ksenc = sessionKey(seed = 3),
+                ksmac = sessionKey(seed = 5),
+                ssc = SecureMessaging.zeroedCounter(SecureMessagingAlgorithm.aes),
+            ),
+        )
+        chain.secureMessaging.remove()
+        assertTrue("inert again", !chain.secureMessaging.isEstablished)
+
+        val plain = readBinary(le = 256)
+        assertArrayEquals(bytes(9), chain.transport.transceive(plain).data)
+        assertArrayEquals("the command reached the link untouched", plain.serialize(), raw.sent.first().serialize())
+    }
+
     @Test
     fun theChainStartsWithAnInertSecureMessagingStageAndNoRecorder() {
         val chain = CardTransportChain(scripted(success()), recording = false, logging = false)
         assertNull("no recorder unless recording was asked for", chain.recorder)
         assertTrue("inert until PACE installs keys", !chain.secureMessaging.isEstablished)
+    }
+
+    private companion object {
+        /** spec-cite ICAO Doc 9303 part 11 §9.8.5.1 — the secure messaging class bits. */
+        const val SECURE_MESSAGING_CLASS_BITS = 0x0C
+
+        /** An AES-128 key is sixteen octets. A key LENGTH, not a key. */
+        const val AES_KEY_OCTETS = 16
     }
 }
