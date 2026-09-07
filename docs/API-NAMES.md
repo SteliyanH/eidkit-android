@@ -6,11 +6,11 @@ is the failure mode the contract exists to prevent. What lives here is the
 **ledger** — one row per contract type, saying whether this platform has it, and
 in what state.
 
-**Last verified against the source tree:** 2026-09-07 (the wiring landed: the
-card session's eleven commands, the three native operations and `EIDReader`. The
-full `establishSession` → `signChallenge` ceremony now runs end to end over a
-transport. What remains stubbed is `NFCCardTransport.transceive` and
-`CCIDCardTransport`, which no JVM test can reach).
+**Last verified against the source tree:** 2026-09-07 (the two platform
+transports landed, and with them the last stub. `NFCCardTransport` speaks to
+`IsoDep` and `CCIDCardTransport` speaks USB CCID, both through a seam thin enough
+that everything either of them DECIDES runs on a plain JVM. **Nothing in this
+repository raises `NotImplementedError` any more.**).
 **Contract revision covered:** the 2026-09-07 revision of the iOS document,
 including §1.1 (thread safety), §2.1 (the host owns the reader session) and §2.2
 (`CardSessionStatus` is two cases).
@@ -30,6 +30,10 @@ A stub is not a placeholder for a decision — the decisions are made and writte
 into the doc comments. It is a placeholder for **bytes**, and no bytes are ported
 by transcription: each wave lands behind a byte-parity harness against the
 predecessor plus known-answer vectors from the published specification.
+
+**There are no stubs left.** The column is kept because a later wave may add one,
+and because `NotYetPortedTest` is the mechanism that stops one being left behind
+by accident.
 
 ---
 
@@ -52,8 +56,30 @@ predecessor plus known-answer vectors from the published specification.
 | `CommandAPDU` | **present** | Codec for all seven ISO cases; an empty body normalises to absent, as CoreNFC does. |
 | `ResponseAPDU` | **present** | Same. |
 | `StatusWord` | **present** | |
-| `NFCCardTransport` | **present** (capabilities), stub (`transceive`) | `eidkit-android`. Carries assertion 1 of 2. |
-| `CCIDCardTransport` | stub | `eidkit-android`. Android-only; not on the iOS surface. |
+| `NFCCardTransport` | **present** | `eidkit-android`. Capabilities from the real link, the timeout, the length guard, the encode and decode, and the typed-failure net. Carries assertion 1 of 2. |
+| `CCIDCardTransport` | **present** | `eidkit-android`. Android-only; not on the iOS surface. Frames, sequence numbers, both directions of chaining, the time-extension wait and every status reading are above the seam and under test. |
+
+### §1.2 — the two seams, which are Android-only and are not on the iOS surface
+
+The iOS reader session produced a blocking defect in four consecutive
+independent reviews, each fix introducing the next, and was deleted rather than
+fixed. Those two facts were one fact: **it kept producing defects because it was
+the part no test could execute.** `IsoDep` and a USB CCID reader sit in exactly
+that position here and cannot be deleted, so the untestable part is made small
+and everything else is put behind a seam.
+
+| Name | Status | What it is |
+|---|---|---|
+| `NFCLink` | **present** | The whole of what this library asks of a contactless link: four properties the platform already computed, a timeout, and one exchange. Public, so a host with a reader nobody here has heard of gets the stack above it. |
+| `IsoDepNFCLink` | **present** | The `IsoDep` adapter. Forwards, and translates three platform exception classes. |
+| `CCIDBulkLink` | **present** | Two bulk transfers. That is all a USB CCID reader genuinely needs hardware for. |
+| `UsbCCIDBulkLink` | **present** | The `UsbDeviceConnection` adapter, and the walk over a claimed interface for its bulk endpoint pair. |
+| `CCIDFrame` | **present**, **internal** | The CCID wire format as pure byte work, with every constant citing its clause of the USB CCID specification. Checked against a hand-written oracle rather than against itself. |
+
+**The measure that matters: eighty lines of code below the two seams, and four
+hundred and sixty-five above them, all of the latter executed by seventy-eight
+JVM tests.** The device list on each transport says what is left — six lines for
+NFC, four for CCID — and none of it is a decision.
 
 ### §1.1 — the thread-safety contract
 
@@ -68,7 +94,7 @@ predecessor plus known-answer vectors from the published specification.
 | `DirectCardConnection` refuses overlap; `statuses` is a snapshot | **present**, pinned by `ThreadSafetyContractTest` |
 | `EIDReader` publishable with nothing asserted | **present** |
 | `CardSession`, `StepInterpreter`, `PACEHandler`, `SecureMessaging` NOT publishable | **present** (stated in KDoc on each) |
-| assertion count is exactly two | **present** — `NFCCardTransport`, `SecureMessagingWrapper` |
+| assertion count is exactly two | **present** — `NFCCardTransport`, `SecureMessagingWrapper`. `CCIDCardTransport` adds none: it holds no platform handle at all, only a `CCIDBulkLink` and an `AtomicInteger`, and both transports assert by reflection that they have no mutable field. **The residual `UsbDeviceConnection` question is raised on `UsbCCIDBulkLink` and is deliberately left as a review question rather than answered** — see the note below |
 
 `ByteArray` is the difference this platform has to pay for. Swift's `[UInt8]` is a
 value type and copies itself; a `ByteArray` does not, and Kotlin will not stop a
@@ -300,7 +326,8 @@ ladder's card rung.
 ## 8. Platform-only surface
 
 **Android only, and correct:** `NFCCardTransport` (over `IsoDep`),
-`CCIDCardTransport`, `CardProfileLoader.load(stream)`.
+`CCIDCardTransport`, their two seams `NFCLink` and `CCIDBulkLink` with the two
+adapters that implement them, and `CardProfileLoader.load(stream)`.
 
 **Not present, and must never be:** the reader-session seam and its nine types;
 `ASN1Item` and `SimpleASN1DumpParser`; a second certificate parser; a
@@ -355,14 +382,29 @@ the contract:
   test that pins the conformance list. Here §1.1 is review plus four assertions
   in `ThreadSafetyContractTest`, and there is no JVM equivalent of Thread
   Sanitizer on this toolchain to fall back on.
-* **`NFCCardTransport` and `CCIDCardTransport` are unreachable from any JVM
-  test**, exactly as `NFCCardTransport` is on iOS. That is why they are alone in
-  a separate module and why they are as thin as they are.
-* **Two hundred and sixty-eight tests**, up from two hundred and twenty-three.
-  The iOS twin has 238. The count now exceeds the twin's, and that is NOT a claim
-  to be ahead: what remains unported here is the two platform transports, and
-  what the extra tests buy is a ceremony suite the twin does not have. The number
-  is still the honest measure and it is not a ranking.
+* **Ten lines of platform surface remain unreachable from any JVM test**, and
+  that is now the honest statement rather than "the two transports are". What
+  cannot be checked without a device is: the four values `IsoDep` reports and the
+  effect of writing its timeout; which exception class Android raises for a lost
+  tag, a closed connection and an I/O failure; that `bulkTransfer` moves the
+  bytes and that a real interface's endpoint pair is the one that is picked; and
+  whether a real reader's timing and its chaining behave as the clause says. Each
+  transport carries that list in its own KDoc. Everything else that used to be in
+  this bullet is now executed.
+* **`UsbDeviceConnection` has no thread-safety documentation either**, which is
+  the same position `IsoDep` leaves `NFCCardTransport` in. §1.1 says a third
+  unchecked assertion is a review question and not a detail, so it is raised on
+  `UsbCCIDBulkLink` rather than settled: the seam confines it to a class holding
+  three `val`s, and `CCIDCardTransport` above it makes no claim about Android at
+  all. **A reviewer should decide whether that counts as a third assertion. This
+  repository has not decided it.**
+* **Three hundred and forty-six tests**, up from two hundred and sixty-eight.
+  Seventy-eight of the new ones are in `eidkit-android`, which had none, and they
+  exist because the seams made the two transports reachable. The count exceeds
+  the twin's and that is NOT a claim to be ahead: what the extra tests buy is a
+  ceremony suite and a CCID protocol suite the twin has no counterpart for,
+  because it has no CCID. The number is the honest measure and it is not a
+  ranking.
 * **The `bouncycastle`-provenance vectors are weaker evidence HERE than on the
   twin.** There BouncyCastle was a vector generator in a scratch harness and
   OpenSSL was the implementation, so those vectors were an independent oracle.
