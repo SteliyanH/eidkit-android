@@ -5,8 +5,14 @@ package io.github.eidkit
 
 import io.github.eidkit.certificates.CardCertificate
 import io.github.eidkit.core.CardError
+import io.github.eidkit.operations.EIDReader
+import io.github.eidkit.operations.StandardNativeOperations
+import io.github.eidkit.profile.CardKeyType
 import io.github.eidkit.profile.CardProfileLoader
+import io.github.eidkit.profile.OperationContext
+import io.github.eidkit.profile.StepInterpreter
 import io.github.eidkit.session.CardSession
+import io.github.eidkit.session.DirectCardConnection
 import io.github.eidkit.transport.CardTransport
 import io.github.eidkit.transport.CardTransportCapabilities
 import io.github.eidkit.transport.CardTransportChain
@@ -53,21 +59,25 @@ class NotYetPortedTest {
     }
 
     /**
-     * THE CARD SESSION'S COMMANDS ARE THE NEXT WAVE, AND THE CRYPTOGRAPHIC HALF
-     * IS NO LONGER PART OF IT. The APDU codec, the five decorator wrappers, the
-     * profile loader, the status word table, the step interpreter, the block
-     * ciphers, the two checksums, the key derivation and secure messaging are
-     * implemented and have their own suites. What is still absent is the wiring:
-     * the card session's own commands, which need a profile and a card rather
-     * than a vector.
+     * THE CARD SESSION'S COMMANDS ARE PORTED, AND THIS IS THE LINE THAT USED TO
+     * SAY OTHERWISE. `CardSessionTest` holds the chunked read, the status-word
+     * precedence and the credential gate.
+     *
+     * WHAT IS STILL ABSENT IS THE LAYER ABOVE THEM: the native operations that
+     * join the interpreter to the protocol engines, and the public entry point
+     * over both. Those raise `NotImplementedError`, and this is the progress bar
+     * that says so.
      */
     @Test
-    fun theCardSessionCommandsAreNotYetPorted() {
-        assertNotImplemented("CardSession.readBinary") {
-            runBlocking { session().readBinary() }
+    fun theOperationsLayerIsNotYetPorted() {
+        assertNotImplemented("StandardNativeOperations.register") {
+            StandardNativeOperations.register(StepInterpreter(session()))
         }
-        assertNotImplemented("CardSession.transmit") {
-            runBlocking { session().transmit(CommandAPDU(0, 0, 0, 0)) }
+        assertNotImplemented("EIDReader.run") {
+            runBlocking {
+                EIDReader(CardProfileLoader.template(), DirectCardConnection(NoTransport))
+                    .run("establishSession", OperationContext(CardKeyType.rsa))
+            }
         }
     }
 

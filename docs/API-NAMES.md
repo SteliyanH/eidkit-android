@@ -6,10 +6,9 @@ is the failure mode the contract exists to prevent. What lives here is the
 **ledger** — one row per contract type, saying whether this platform has it, and
 in what state.
 
-**Last verified against the source tree:** 2026-09-07 (the cryptographic half
-landed: the block ciphers, both checksums, the key derivation, secure messaging,
-the PACE ceremony and the certificate reader. What remains stubbed is the WIRING
-— the card session's own commands, the operations layer and the two platform
+**Last verified against the source tree:** 2026-09-07 (the card session's own
+eleven commands landed, over the cryptographic half. What remains stubbed is the
+operations layer — the native operations and `EIDReader` — and the two platform
 transports).
 **Contract revision covered:** the 2026-09-07 revision of the iOS document,
 including §1.1 (thread safety), §2.1 (the host owns the reader session) and §2.2
@@ -85,11 +84,41 @@ pins it.
 | `CardConnection` | **present** | `session/CardConnection.kt` |
 | `DirectCardConnection` | **present** | Lock, boolean, snapshot statuses. The whole mechanism. |
 | `CardSessionStatus` | **present** — exactly two cases | Pinned by `MirroredNamesTest.cardSessionStatusHasExactlyTwoCases` |
-| `CardSession` | **present** (shape and credential state), stub (every command) | `session/CardSession.kt` |
+| `CardSession` | **present** | `session/CardSession.kt` — and it satisfies `PACEChannel`, as the twin's does |
 | `ChunkedReadPolicy` | **present** | Including `degrade()`, which Android previously lacked (§2.4 row 2) |
-| the eleven `CardSession` commands | stub | Real signatures, empty bodies |
+| the eleven `CardSession` commands | **present** | `CardSessionTest` holds the chunked read, the status-word precedence and the credential gate |
 | the six-type reader-session seam | **deleted** | Not implemented, and must not be |
 | the five removed `CardSessionStatus` cases | **deleted** | Not implemented, and must not be |
+
+### §2.1 — three signature differences in this section, and why each is forced
+
+The contract names METHODS, not types, so these are recorded here rather than
+there. All three are consequences of `PACEChannel` being an INTERFACE on this
+platform where it is a protocol with an ABI on the twin.
+
+1. **`generalAuthenticate` returns `ByteArray`, not `ResponseAPDU`.** It returns
+   the dynamic authentication data with its container already unwrapped, which is
+   exactly the octets the twin's caller reads — the twin returns a response whose
+   body it has REPLACED with them. `PACEChannel` on this platform declares that
+   return type, `CardSession` satisfies it, and Kotlin has no covariant-return
+   escape that would let one method answer both shapes. The step interpreter
+   stores the same octets either way.
+2. **`setAuthenticationTemplate` returns `Unit`, not `ResponseAPDU`.** Same
+   cause; no caller on either platform reads the response.
+3. **`setAuthenticationTemplate` takes `domainId: Int?`.** The twin's `PACEInfo`
+   defaults a domain parameter identifier and so passes a non-optional one; this
+   platform's `PACEInfo.getDomainId()` reports absence as null, and the data
+   object is OMITTED when the card advertised none. Sending an invented
+   identifier would be this library making up a value it was never told.
+
+### §2.2 — one place this platform is STRICTER than the twin
+
+`readBinary`'s offset guard. The twin renders the file offset through a
+hexadecimal helper and then asks whether it produced at least two octets, which
+it always does — so the guard cannot fire, and a file larger than two octets can
+address would have its offset silently truncated to the high pair. This platform
+compares the offset against what P1 and P2 can express, so the check the twin
+intended actually happens. The error type and its wording are the twin's.
 
 ---
 
@@ -141,7 +170,7 @@ with its own byte-parity harness.
 | Contract name | Status |
 |---|---|
 | `PACEHandler` (`doPACE`, `hashChallenge`) | **present** — the four steps of TR-03110-3 §3.2 |
-| `PACEChannel` (all three members) | **present** — it is an interface with no body to port |
+| `PACEChannel` (all three members) | **present** — an interface with no body to port, and `CardSession` satisfies it |
 | `PACEInfo` and its `getX()` accessors | **present** — divergence 3, the accessors are kept |
 | `PACEPrivateKeySource` | **present**, **internal** — the two values §3.2.2 and §3.2.3 require to be random. Default is the CSPRNG; using it logs by role and never by value |
 | `PACEMappingType`, `HashAlgorithm`, `SecureMessagingAlgorithm` | **present** |
@@ -300,11 +329,12 @@ the contract:
 * **`NFCCardTransport` and `CCIDCardTransport` are unreachable from any JVM
   test**, exactly as `NFCCardTransport` is on iOS. That is why they are alone in
   a separate module and why they are as thin as they are.
-* **Two hundred and twenty-three tests**, up from one hundred and forty-five. The
-  iOS twin has 238. The gap is no longer the cryptographic half — that landed
+* **Two hundred and thirty-nine tests**, up from two hundred and twenty-three.
+  The iOS twin has 238. The gap is no longer the cryptographic half — that landed
   behind the same 94-vector corpus the twin uses, held byte-identical and pinned
-  by SHA-256 — but the WIRING: the card session's own commands, the operations
-  layer and the two platform transports. The number is still the honest measure.
+  by SHA-256 — and it is no longer the card session either. What remains is the
+  operations layer and the two platform transports. The number is still the
+  honest measure.
 * **The `bouncycastle`-provenance vectors are weaker evidence HERE than on the
   twin.** There BouncyCastle was a vector generator in a scratch harness and
   OpenSSL was the implementation, so those vectors were an independent oracle.

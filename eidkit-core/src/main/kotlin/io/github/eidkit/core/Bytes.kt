@@ -85,6 +85,26 @@ internal fun unpad(toUnpad: ByteArray): ByteArray {
     return toUnpad.copyOf()
 }
 
+/**
+ * The array with its trailing zero octets removed, or empty when it is all
+ * zeroes.
+ *
+ * Mirrors the twin's `trimEnd`. A card answering a whole-file READ BINARY pads
+ * the response out to the length that was asked for, so the padding has to come
+ * off before the bytes are a file. It is NOT ISO/IEC 7816-4 padding method 2 and
+ * must not be confused with [unpad]: there is no marker octet here, only zeroes
+ * a card added to fill a response.
+ *
+ * A COPY, ALWAYS, because a `ByteArray` is a reference the caller still holds.
+ */
+internal fun ByteArray.trimEnd(): ByteArray {
+    var end = size
+    while (end > 0 && this[end - 1] == ZERO_BYTE) {
+        end -= 1
+    }
+    return copyOfRange(0, end)
+}
+
 /** The exclusive-or of two blocks, over the shorter of the two lengths. */
 internal fun xor(lhs: ByteArray, rhs: ByteArray): ByteArray {
     val length = minOf(lhs.size, rhs.size)

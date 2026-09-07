@@ -168,8 +168,12 @@ public class StepInterpreter(private val session: CardSession) {
             ProfileStepKind.generalAuthenticate -> {
                 val data = step.data ?: throw ProfileError.MissingRequiredField("step.data")
                 val expectedLength = step.le?.let { resolveInt(it, context) } ?: DEFAULT_EXPECTED_LENGTH
+                // The session returns the DYNAMIC AUTHENTICATION DATA, already
+                // unwrapped from its container — the same octets the twin
+                // stores, which reaches them through a response whose body it
+                // replaced with them.
                 val response = session.generalAuthenticate(resolveBytes(data, context), expectedLength, isLast = true)
-                step.into?.let { context[it] = RuntimeValue.Bytes(response.data) }
+                step.into?.let { context[it] = RuntimeValue.Bytes(response) }
             }
 
             ProfileStepKind.verify -> {
