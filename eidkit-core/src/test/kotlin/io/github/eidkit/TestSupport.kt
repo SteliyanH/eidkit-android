@@ -5,6 +5,7 @@ package io.github.eidkit
 
 import io.github.eidkit.core.StatusWord
 import io.github.eidkit.core.TransportError
+import io.github.eidkit.operations.ContextKey
 import io.github.eidkit.profile.CardProfile
 import io.github.eidkit.profile.CardProfileLoader
 import io.github.eidkit.transport.CardTransport
@@ -311,6 +312,26 @@ object Fixtures {
       "operations": {}
     }
     """
+
+    /**
+     * The example card, with its two PACE credentials RENAMED to the context
+     * keys `EIDReader`'s convenience methods write.
+     *
+     * **THAT RENAME IS THE CONTRACT BETWEEN A PROFILE AND THE FOUR CONVENIENCE
+     * METHODS, and it is worth stating because nothing enforces it.** The native
+     * `pace` step reads its password out of the context under THE CREDENTIAL'S
+     * OWN NAME, and `signChallenge(pin:)` writes it under `ContextKey.pin`. A
+     * profile whose credential is called something else still works — through
+     * `EIDReader.run`, where the caller fills the context itself — but its PACE
+     * step is SKIPPED by `signChallenge`, and the operation is then refused by
+     * the credential gate rather than failing on the card. Both platforms behave
+     * this way.
+     *
+     * Derived by mutation rather than written out, so it carries no identifier
+     * of its own and cannot drift away from [EXAMPLE_CARD].
+     */
+    val CEREMONY_CARD: String
+        get() = mutating(mutating(EXAMPLE_CARD, "accessNumber", ContextKey.can), "userPin", ContextKey.pin)
 
     fun profile(json: String): CardProfile = CardProfileLoader.load(json.toByteArray(Charsets.UTF_8))
 

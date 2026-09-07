@@ -5,14 +5,8 @@ package io.github.eidkit
 
 import io.github.eidkit.certificates.CardCertificate
 import io.github.eidkit.core.CardError
-import io.github.eidkit.operations.EIDReader
-import io.github.eidkit.operations.StandardNativeOperations
-import io.github.eidkit.profile.CardKeyType
 import io.github.eidkit.profile.CardProfileLoader
-import io.github.eidkit.profile.OperationContext
-import io.github.eidkit.profile.StepInterpreter
 import io.github.eidkit.session.CardSession
-import io.github.eidkit.session.DirectCardConnection
 import io.github.eidkit.transport.CardTransport
 import io.github.eidkit.transport.CardTransportCapabilities
 import io.github.eidkit.transport.CardTransportChain
@@ -26,16 +20,20 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * THE SCAFFOLD IS HONEST ABOUT BEING A SCAFFOLD.
+ * THE SCAFFOLD IS HONEST ABOUT BEING A SCAFFOLD, AND IT HAS RUN OUT OF SCAFFOLD.
  *
- * Everything not yet ported raises `NotImplementedError`. That is the correct
- * content for it: a stub that returns a plausible-looking empty value would be a
- * component that silently does nothing, which is the failure mode this whole
- * project is written against. These assertions make "not implemented" a property
- * the build checks, so a later wave cannot quietly leave one behind.
+ * Everything not yet ported raised `NotImplementedError`, and every assertion
+ * that named one has now been deleted by the wave that implemented it — which is
+ * what this file is for. **Nothing reachable from a JVM test raises it any
+ * more.** What remains unported is `NFCCardTransport.transceive` and
+ * `CCIDCardTransport`, and those live in `eidkit-android` precisely because no
+ * JVM test can reach them; asserting on them from here is not possible and
+ * pretending otherwise would be the "guard that is trusted and does not work"
+ * this repository is written against.
  *
- * Delete a line here when the thing it names is implemented and has its own
- * tests. The count is the port's progress bar.
+ * What is kept is the set of assertions that OUTLIVE the port: properties that
+ * were true while the thing was a stub and must stay true now that it is not. A
+ * new stub added by a later wave belongs here, with its own line.
  */
 class NotYetPortedTest {
 
@@ -55,29 +53,6 @@ class NotYetPortedTest {
             throw AssertionError("$name is implemented; remove it from NotYetPortedTest and test it properly")
         } catch (expected: NotImplementedError) {
             assertTrue(expected.message.orEmpty().isNotEmpty())
-        }
-    }
-
-    /**
-     * THE CARD SESSION'S COMMANDS ARE PORTED, AND THIS IS THE LINE THAT USED TO
-     * SAY OTHERWISE. `CardSessionTest` holds the chunked read, the status-word
-     * precedence and the credential gate.
-     *
-     * WHAT IS STILL ABSENT IS THE LAYER ABOVE THEM: the native operations that
-     * join the interpreter to the protocol engines, and the public entry point
-     * over both. Those raise `NotImplementedError`, and this is the progress bar
-     * that says so.
-     */
-    @Test
-    fun theOperationsLayerIsNotYetPorted() {
-        assertNotImplemented("StandardNativeOperations.register") {
-            StandardNativeOperations.register(StepInterpreter(session()))
-        }
-        assertNotImplemented("EIDReader.run") {
-            runBlocking {
-                EIDReader(CardProfileLoader.template(), DirectCardConnection(NoTransport))
-                    .run("establishSession", OperationContext(CardKeyType.rsa))
-            }
         }
     }
 

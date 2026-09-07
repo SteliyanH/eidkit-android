@@ -6,10 +6,11 @@ is the failure mode the contract exists to prevent. What lives here is the
 **ledger** — one row per contract type, saying whether this platform has it, and
 in what state.
 
-**Last verified against the source tree:** 2026-09-07 (the card session's own
-eleven commands landed, over the cryptographic half. What remains stubbed is the
-operations layer — the native operations and `EIDReader` — and the two platform
-transports).
+**Last verified against the source tree:** 2026-09-07 (the wiring landed: the
+card session's eleven commands, the three native operations and `EIDReader`. The
+full `establishSession` → `signChallenge` ceremony now runs end to end over a
+transport. What remains stubbed is `NFCCardTransport.transceive` and
+`CCIDCardTransport`, which no JVM test can reach).
 **Contract revision covered:** the 2026-09-07 revision of the iOS document,
 including §1.1 (thread safety), §2.1 (the host owns the reader session) and §2.2
 (`CardSessionStatus` is two cases).
@@ -222,13 +223,41 @@ caller sees is identical.
 
 | Contract name | Status |
 |---|---|
-| `EIDReader` and its five methods | **present** (shape), stub (bodies) |
+| `EIDReader` and its five methods | **present** |
 | `SignedChallenge`, `CertificateChain` | **present**, including the Base64 conveniences |
 | `StandardOperation`, `NativeOperationName`, `ContextKey` | **present** — wire strings pinned by `MirroredNamesTest` |
-| `StandardNativeOperations` | stub — it is WIRING between the interpreter and the now-present engines, not cryptography |
+| `StandardNativeOperations` | **present** — WIRING between the interpreter and the engines, not cryptography |
 
 `newPin` on `unblockCard` and `keyType` on `signChallenge` have no defaults. Both
 were hard-coded in a predecessor and both are named in the KDoc as such.
+
+### §6.1 — the contract between a profile and the four convenience methods
+
+The native `pace` step reads its password out of the operation context under
+**the credential's own name**, and `signChallenge(pin:)` writes it under
+`ContextKey.pin`. A profile whose PACE credential is called something else still
+works through `EIDReader.run`, where the caller fills the context itself — but
+its PACE step is SKIPPED by the convenience methods, and the operation is then
+refused by the credential gate rather than failing on the card. **Both platforms
+behave this way and neither enforces it**, which is why it is written down here.
+`Fixtures.CEREMONY_CARD` exists to exercise the path that honours it.
+
+### §6.2 — the ceremony has now run end to end, over a transport
+
+`CeremonyTest` drives `EIDReader.signChallenge` against `SimulatedCard`, which
+answers `transceive` and runs the CHIP'S HALF of PACE for real — its own random
+ephemeral keys, its own mapping, its own session keys, and a refusal of any
+terminal whose authentication token does not verify. Secure messaging is
+performed from the card's side by `ChipSecureMessaging`, written from ICAO 9303
+part 11 §9.8 in the OTHER direction, so it is not the symmetric-agreement shape.
+
+**This is one layer below where the ceremony had ever been exercised on either
+platform.** `SpecPACECeremonyReplayTest`, and the twin's, drives `doPACE`
+against a `PACEChannel` double: that is the right anchor for the ARITHMETIC and
+the ORDER, because it can supply the published private scalars, and it reaches
+nothing below `PACEChannel`. The two are complementary and neither replaces the
+other. No value in `CeremonyTest` is a published one, and it is evidence about
+the WIRING only — the constants gate and the corpus own the rest.
 
 ---
 
@@ -329,12 +358,11 @@ the contract:
 * **`NFCCardTransport` and `CCIDCardTransport` are unreachable from any JVM
   test**, exactly as `NFCCardTransport` is on iOS. That is why they are alone in
   a separate module and why they are as thin as they are.
-* **Two hundred and thirty-nine tests**, up from two hundred and twenty-three.
-  The iOS twin has 238. The gap is no longer the cryptographic half — that landed
-  behind the same 94-vector corpus the twin uses, held byte-identical and pinned
-  by SHA-256 — and it is no longer the card session either. What remains is the
-  operations layer and the two platform transports. The number is still the
-  honest measure.
+* **Two hundred and forty-seven tests**, up from two hundred and twenty-three.
+  The iOS twin has 238. The count now exceeds the twin's, and that is NOT a claim
+  to be ahead: what remains unported here is the two platform transports, and
+  what the extra tests buy is a ceremony suite the twin does not have. The number
+  is still the honest measure and it is not a ranking.
 * **The `bouncycastle`-provenance vectors are weaker evidence HERE than on the
   twin.** There BouncyCastle was a vector generator in a scratch harness and
   OpenSSL was the implementation, so those vectors were an independent oracle.

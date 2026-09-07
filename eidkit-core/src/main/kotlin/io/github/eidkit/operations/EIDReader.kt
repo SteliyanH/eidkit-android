@@ -6,7 +6,12 @@ package io.github.eidkit.operations
 import io.github.eidkit.profile.CardKeyType
 import io.github.eidkit.profile.CardProfile
 import io.github.eidkit.profile.OperationContext
+import io.github.eidkit.profile.ProfileError
+import io.github.eidkit.profile.RuntimeValue
+import io.github.eidkit.profile.StepInterpreter
 import io.github.eidkit.session.CardConnection
+import io.github.eidkit.session.CardSession
+import io.github.eidkit.session.CardSessionStatus
 import java.util.Base64
 
 /**
@@ -89,6 +94,12 @@ public class EIDReader(
     private val recordTranscripts: Boolean = false,
 ) {
     /**
+     * Signs [challenge] with the card's signing key.
+     *
+     * @param challenge the challenge text. It is hashed with the digest the
+     *   negotiated PACE cipher implies, then signed.
+     * @param can the card access number, where the card requires one before the
+     *   PIN. The two PACE runs CHAIN: the second travels inside the first.
      * @param keyType HAS NO DEFAULT. The iOS predecessor hard-coded `.rsa` at
      *   both call sites, so a card shipping EC keys would have broken silently
      *   (`EIDREADER_LIBRARY_ARCHITECTURE.md` §2.4 row 9).
@@ -98,26 +109,115 @@ public class EIDReader(
         pin: String,
         can: String?,
         keyType: CardKeyType,
-    ): SignedChallenge = TODO("Wave 4 — the operations layer lands on top of the interpreter")
+    ): SignedChallenge {
+        val context = OperationContext(
+            keyType,
+            mapOf(
+                ContextKey.pin to RuntimeValue.Text(pin),
+                ContextKey.challenge to RuntimeValue.Text(challenge),
+            ),
+        )
+        can?.let { context[ContextKey.can] = RuntimeValue.Text(it) }
+        run(StandardOperation.signChallenge, context)
 
-    public suspend fun changePin(oldPin: String, newPin: String, can: String? = null): Unit =
-        TODO("Wave 4 — the operations layer lands on top of the interpreter")
+        val signature = context[ContextKey.signedChallenge]?.bytesValue
+            ?: throw ProfileError.UnresolvedVariable(ContextKey.signedChallenge)
+        return SignedChallenge(
+            signature = signature,
+            certificate = context[ContextKey.certificate]?.bytesValue ?: ByteArray(0),
+            certificateChain = context[ContextKey.certificateChain]?.groupsValue.orEmpty(),
+        )
+    }
+
+    /** Changes the card's PIN. */
+    public suspend fun changePin(oldPin: String, newPin: String, can: String? = null) {
+        val context = OperationContext(
+            CardKeyType.rsa,
+            mapOf(
+                ContextKey.pin to RuntimeValue.Text(oldPin),
+                ContextKey.newPin to RuntimeValue.Text(newPin),
+            ),
+        )
+        can?.let { context[ContextKey.can] = RuntimeValue.Text(it) }
+        run(StandardOperation.changePin, context)
+    }
 
     /**
-     * @param newPin HAS NO DEFAULT. The iOS predecessor wrote a fixed literal
-     *   into the card here (`EIDREADER_LIBRARY_ARCHITECTURE.md` §2.4 row 8), and
-     *   the Android predecessor had no unblock at all.
+     * Resets a blocked PIN using the PUK.
+     *
+     * @param newPin HAS NO DEFAULT, AND IS THE CALLER'S. The iOS predecessor
+     *   wrote a fixed literal into the card here
+     *   (`EIDREADER_LIBRARY_ARCHITECTURE.md` §2.4 row 8), so every unblocked card
+     *   in the field ended up with the same PIN; the Android predecessor had no
+     *   unblock at all.
      */
-    public suspend fun unblockCard(puk: String, newPin: String, can: String): Unit =
-        TODO("Wave 4 — the operations layer lands on top of the interpreter")
+    public suspend fun unblockCard(puk: String, newPin: String, can: String) {
+        run(
+            StandardOperation.unblockCard,
+            OperationContext(
+                CardKeyType.rsa,
+                mapOf(
+                    ContextKey.puk to RuntimeValue.Text(puk),
+                    ContextKey.newPin to RuntimeValue.Text(newPin),
+                    ContextKey.can to RuntimeValue.Text(can),
+                ),
+            ),
+        )
+    }
 
-    public suspend fun readCertificateChain(pin: String, can: String? = null): CertificateChain =
-        TODO("Wave 4 — the operations layer lands on top of the interpreter")
+    /** Reads the citizen certificate and its chain. */
+    public suspend fun readCertificateChain(pin: String, can: String? = null): CertificateChain {
+        val context = OperationContext(CardKeyType.rsa, mapOf(ContextKey.pin to RuntimeValue.Text(pin)))
+        can?.let { context[ContextKey.can] = RuntimeValue.Text(it) }
+        run(StandardOperation.readCertificateChain, context)
+
+        val certificate = context[ContextKey.certificate]?.bytesValue
+            ?: throw ProfileError.UnresolvedVariable(ContextKey.certificate)
+        return CertificateChain(certificate, context[ContextKey.certificateChain]?.groupsValue.orEmpty())
+    }
 
     /**
      * Runs any operation the profile defines, including ones this library has
-     * never heard of. The convenience methods above are this with a name.
+     * never heard of. The four convenience methods above are this with a name.
+     *
+     * ## EVERY OPERATION HAS THE SAME SHAPE, AND `establishSession` IS PART OF IT
+     *
+     * Connect, run the profile's `establishSession`, run the named operation,
+     * read the results out of the context. The card-specific part of each is
+     * entirely in the profile.
+     *
+     * ## BOTH OPERATIONS ARE LOOKED UP BEFORE THE CARD IS TOUCHED
+     *
+     * A profile that cannot do this at all — because it is the shipped empty
+     * template, or because somebody deleted the operation — fails HERE, with the
+     * name that is missing, rather than with a card held against the phone.
+     *
+     * ## THE STATUS IS REPORTED TWICE, AND NEITHER SAYS WHETHER THE CARD IS
+     * WRITTEN TO
+     *
+     * `EstablishingSecureChannel` before PACE and `Running(operation)` after it.
+     * **The library cannot know whether a profile-defined operation writes** —
+     * operations are named by the profile, which the host supplies and may define
+     * freely — so the operation is NAMED rather than categorised, and there is no
+     * `writingCard` case on either platform.
+     *
+     * @throws io.github.eidkit.core.CardError from the card.
+     * @throws io.github.eidkit.core.TransportError from the link, UNCHANGED.
+     * @throws io.github.eidkit.profile.ProfileError from the profile.
      */
-    public suspend fun run(operationNamed: String, context: OperationContext): Unit =
-        TODO("Wave 4 — the operations layer lands on top of the interpreter")
+    public suspend fun run(operationNamed: String, context: OperationContext) {
+        profile.operation(StandardOperation.establishSession)
+        profile.operation(operationNamed)
+
+        connection.withTransport { transport ->
+            val session = CardSession(profile, transport, recording = recordTranscripts)
+            val interpreter = StepInterpreter(session)
+            StandardNativeOperations.register(interpreter)
+
+            connection.report(CardSessionStatus.EstablishingSecureChannel)
+            interpreter.run(StandardOperation.establishSession, context)
+            connection.report(CardSessionStatus.Running(operationNamed))
+            interpreter.run(operationNamed, context)
+        }
+    }
 }
