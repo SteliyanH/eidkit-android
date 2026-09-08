@@ -27,6 +27,47 @@ public sealed class ProfileValue {
     public data class Integer(public val value: Int) : ProfileValue()
 
     public data class Reference(public val name: String) : ProfileValue()
+
+    internal companion object {
+        /**
+         * THE GRAMMAR OF A REFERENCE NAME. IT IS WRITTEN DOWN IN ONE PLACE AND
+         * THIS IS THE ONE CHECK OF IT.
+         *
+         * `docs/CARD-PROFILE.md`, "The grammar of a reference name":
+         *
+         * ```
+         * reference  ::=  "$" component ( "." component )*
+         * component  ::=  one or more characters, none of them "."
+         * ```
+         *
+         * So: one or more dot-separated components, every one of them non-empty.
+         * A leading dot, a trailing dot and a doubled dot are all the same fault
+         * said three ways, and all three are refused at load.
+         *
+         * ## WHY A REFUSAL AND NOT A PARSING RULE, WHICH IS THE WHOLE POINT
+         *
+         * `StepInterpreter.resolveProfileReference` splits a dotted name and
+         * branches on HOW MANY PIECES IT GOT: exactly three reads the profile's
+         * own metadata, any other count reads the operation context. The two
+         * platforms' standard libraries disagreed about empty pieces — this
+         * one's `split('.')` keeps them, the twin's `split(separator:)`
+         * discarded them — so `keys..ref` was three pieces here and two there,
+         * and `keys.signing.ref.` was four here and three there. Both loaders
+         * accepted such a profile, so ONE REVIEWED PROFILE TOOK A DIFFERENT
+         * BRANCH ON EACH PLATFORM, and that branch chooses both the octets sent
+         * to the card and the [ValueProvenance] stamp the return-time check
+         * reads back.
+         *
+         * Teaching one split to imitate the other would have settled the
+         * disagreement while leaving it expressible. This deletes the space the
+         * two could disagree in: no loaded profile carries an empty component,
+         * so no split is ever asked what one means. The two splits were made
+         * identical as well — the twin now keeps empty pieces, as this one
+         * always did — so a later edit to THIS refusal cannot quietly reopen a
+         * platform difference. It can only move both at once.
+         */
+        fun isWellFormedReferenceName(name: String): Boolean = name.split('.').none { it.isEmpty() }
+    }
 }
 
 /**

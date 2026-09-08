@@ -337,8 +337,98 @@ class HostileProfileTest {
         "\"$operation\": {",
     )
 
+    // ── 4. A reference name the two platforms would read differently ─────
+
+    /**
+     * The fixture's OWN reference, with its components rearranged by [transform]
+     * and nothing typed out: `keys.signing.ref` becomes `keys..ref`, or
+     * `keys.signing.ref.`. No card value appears in this file.
+     *
+     * The twin reads the name structurally, out of the decoded profile. This
+     * classpath has no JSON parser (see the note in [Fixtures]), so the name is
+     * named here — as [RuntimeProvenanceTest] already names it — and mutated
+     * textually. The MUTATION is the same on both platforms; only the way the
+     * string is reached differs.
+     */
+    private fun signingReferenceRewritten(transform: (List<String>) -> List<String>): String {
+        val edited = transform(SIGNING_KEY_REFERENCE.split('.')).joinToString(".")
+        return Fixtures.mutating(
+            Fixtures.EXAMPLE_CARD,
+            "\"\$$SIGNING_KEY_REFERENCE\"",
+            "\"\$$edited\"",
+        )
+    }
+
+    /**
+     * A REFERENCE NAME WITH A DOUBLED DOT IS REFUSED AT LOAD.
+     *
+     * ## THE ATTACK, AND WHY IT IS AN ATTACK ON THE PAIR OF PLATFORMS
+     *
+     * `keys..ref` is not a name that resolves anywhere. It is a name the TWO
+     * PLATFORMS DISAGREE ABOUT. `StepInterpreter` splits a dotted name and
+     * branches on how many pieces it got — exactly three reads the profile's own
+     * metadata, any other count reads the operation context — and this platform's
+     * `split('.')` keeps empty pieces where Swift's `split(separator:)` used to
+     * discard them. So this one name was THREE pieces here and TWO on the twin:
+     * here a lookup of the key named by the empty string, which throws, and on
+     * iOS the context branch. One profile, both loaders accepting it, and the
+     * branch that chooses the octets sent to the card and the provenance stamp
+     * read back at return taken differently on each.
+     *
+     * The remedy is not to make one split imitate the other. It is to refuse the
+     * name, on both platforms, so the disagreement has nothing to be about. The
+     * grammar is `docs/CARD-PROFILE.md`, "The grammar of a reference name".
+     *
+     * THIS TEST FAILED AGAINST THE TREE THAT PRECEDED IT: the profile loaded and
+     * there was no error to catch. Mirrors the twin, test for test.
+     */
+    @Test
+    fun aReferenceNameWithADoubledDotIsRefusedAtLoad() {
+        val hostile = signingReferenceRewritten { components ->
+            components.toMutableList().also { if (it.size >= 2) it[it.size - 2] = "" }
+        }
+        assertTrue(refusedPath(hostile).endsWith(".keyRef"))
+    }
+
+    /**
+     * A REFERENCE NAME WITH A TRAILING DOT IS REFUSED AT LOAD.
+     *
+     * The mirror image of the case above, and the one that runs the OTHER way
+     * round. `keys.signing.ref.` was FOUR pieces here — the context branch, some
+     * other value entirely — and three on the twin, which is the profile-metadata
+     * branch and a real key reference byte stamped `profileMetadata`. Neither
+     * platform was wrong about its own split; they were different, and a
+     * difference is the whole defect.
+     *
+     * THIS TEST FAILED AGAINST THE TREE THAT PRECEDED IT, for the same reason.
+     */
+    @Test
+    fun aReferenceNameWithATrailingDotIsRefusedAtLoad() {
+        assertTrue(refusedPath(signingReferenceRewritten { it + "" }).endsWith(".keyRef"))
+    }
+
+    /**
+     * THE CONTROL. The fixture's own reference is well formed and still loads.
+     *
+     * Without this, both tests above would pass against a loader that refused
+     * every reference, which is a refusal of the format rather than of the defect.
+     */
+    @Test
+    fun aWellFormedDottedReferenceStillLoads() {
+        assertEquals(
+            Fixtures.profile(Fixtures.EXAMPLE_CARD).cardIdentifier,
+            Fixtures.profile(signingReferenceRewritten { it }).cardIdentifier,
+        )
+    }
+
     private companion object {
         /** The fixture's `hashChallenge` step, verbatim, as a mutation anchor. */
         const val HASH_STEP = """{ "op": "native", "native": "hashChallenge" },"""
+
+        /**
+         * The dotted reference the fixture's `mse` step already carries. Named
+         * here, not invented: it is a key name and a member name, no card value.
+         */
+        const val SIGNING_KEY_REFERENCE = "keys.signing.ref"
     }
 }

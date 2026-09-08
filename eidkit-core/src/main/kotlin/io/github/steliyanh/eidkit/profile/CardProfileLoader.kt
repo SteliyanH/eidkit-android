@@ -265,6 +265,11 @@ public object CardProfileLoader {
      *
      * THERE IS NO EXPRESSION LANGUAGE HERE AND THERE WILL NOT BE ONE. A
      * reference is a name that gets looked up; see [ProfileValue].
+     *
+     * A REFERENCE NAME MUST MATCH THE GRAMMAR, and the grammar is written down
+     * once: `docs/CARD-PROFILE.md`, "The grammar of a reference name", checked
+     * by [ProfileValue.isWellFormedReferenceName], which says why the check is
+     * here rather than in the interpreter.
      */
     private fun profileValue(cursor: JSONCursor): ProfileValue {
         cursor.value.intValue?.let { return ProfileValue.Integer(it) }
@@ -273,6 +278,12 @@ public object CardProfileLoader {
             val name = text.removePrefix(REFERENCE_PREFIX)
             if (name.isEmpty()) {
                 throw ProfileError.InvalidValue(cursor.path, "empty variable reference")
+            }
+            if (!ProfileValue.isWellFormedReferenceName(name)) {
+                throw ProfileError.InvalidValue(
+                    cursor.path,
+                    "a reference name has an empty dotted component: '$name'",
+                )
             }
             return ProfileValue.Reference(name)
         }

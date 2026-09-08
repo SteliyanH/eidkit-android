@@ -585,6 +585,20 @@ public class StepInterpreter(private val session: CardSession) {
      * reference comes from the profile and the slot from the caller.
      */
     private fun resolveProfileReference(name: String, context: OperationContext): RuntimeValue? {
+        // THE SPLIT KEEPS EMPTY COMPONENTS, AND SO DOES THE TWIN'S NOW. IT IS ONE
+        // GRAMMAR, WRITTEN DOWN ONCE: `docs/CARD-PROFILE.md`, "The grammar of a
+        // reference name", checked at load by
+        // [ProfileValue.isWellFormedReferenceName].
+        //
+        // The count below chooses the branch — three pieces reads the profile,
+        // anything else reads the context — so what counts as a piece decides
+        // which octets reach the card and which provenance is stamped. This line
+        // keeps empty pieces and the twin's used to discard them, so the same
+        // `keys..ref` was three pieces here and two there. The load now refuses
+        // every name with an empty component, so no such name can arrive; the two
+        // splits are identical anyway so that if that refusal is ever weakened,
+        // both platforms move together rather than silently apart. The redundancy
+        // is the point.
         val parts = name.split('.')
         if (parts.size != REFERENCE_PART_COUNT) return null
         return when (parts[0]) {
