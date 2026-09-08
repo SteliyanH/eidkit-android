@@ -404,6 +404,86 @@ the wire at run time.
 asserts it by enumerating the type's fields — because the predecessors put the
 reference byte in the raw value and then hard-coded one of the two.
 
+### §4.5 — THE RETURN-TIME PROVENANCE CHECK: WHAT THE LOAD CANNOT SEE
+
+**MIRRORED, AND THE TWIN'S §4.5 CARRIES THE FULL ARGUMENT.** `ValueProvenance.kt`
+against `ValueProvenance.swift`. Seven origins, identical membership, sealed
+subclasses here and enum cases there — the same difference `ProfileError` and
+`TransportError` already carry:
+
+| Origin | Produced by |
+|---|---|
+| `CallerSupplied(name)` | seeded into the context before any step ran |
+| `CardFileContents` | a `readBinary` step |
+| `ProfileMetadata(name)` | `keys.*` / `credentials.*`, or a literal in the step |
+| `LibrarysDigest(of, using)` | the `hashChallenge` native, and nothing else |
+| `CardResponse(to, sentBy)` | a `pso` or a `generalAuthenticate` whose answer was kept |
+| `HostOperation(name)` | host code writing during a `native` step |
+| `Unattributed` | nothing wrote this key |
+
+**WHY IT EXISTS.** §4.2's refusals are correct and are kept. They are also
+PREDICTIONS made by reading a profile, and the interpreter has semantics a profile
+cannot show: `step.into ?: ContextKey.hashedChallenge` decides the key a step
+WRITES rather than the key it DECLARES; dotted-name resolution prefers profile
+metadata over the context, so two references a scan sees as one string are two
+values; and `pso` P1/P2 are the profile's, so PERFORM SECURITY OPERATION does not
+mean "compute a signature". Each of those defeated a correct load-time rule.
+
+**IT IS THE MECHANISM §1.3 ALREADY USES, IN THE OTHER DIRECTION.** Transcript
+redaction works because the layer that KNOWS a value is a credential says so.
+Here the layer that KNOWS where a value came from says so, and the boundary that
+makes a promise reads it back. Not a second idea; the same one, travelling the
+other way.
+
+**THE STAMP CANNOT BE FORGED FROM A PROFILE.** It is not inside `RuntimeValue`,
+so no octets a profile can arrange for carry one; no step field, schema property
+or JSON value spells any subclass; every branch records what it actually did,
+including WHICH resolution source answered; and the public `set` — the only write
+reachable outside `eidkit-core` — records `HostOperation` inside a `native` step
+and `CallerSupplied` outside one.
+
+**THREE PLACES THIS PLATFORM HAD TO DO SOMETHING THE TWIN DID NOT, AND ALL THREE
+FOLLOW FROM `OperationContext` BEING A MUTABLE CLASS HERE AND A VALUE THERE.**
+
+  1. `OperationContext.snapshot()` is new and INTERNAL. The pre-write check is
+     handed a fresh instance on this platform so that a check observes rather
+     than steers (§6.3); it now copies the stamps and the kept answers too, or a
+     host would be given a different object on each side.
+  2. The origins map, the kept-answer ledger and `currentStepAttribution` are
+     PRIVATE or INTERNAL fields of a class, where the twin has them as private
+     stored properties of a struct. `internal` is enough here for the same reason
+     it was NOT enough for `CardProfile`'s constructor (§4.4): these are fields
+     read and written only from Kotlin inside this module, never a constructor a
+     Java consumer could reach.
+  3. `resolve` returns an internal `Resolved` class where the twin returns a
+     tuple. Same two members, same order, same values; Kotlin has no tuple with
+     named members and a `Pair` would have lost both names.
+
+**WHAT `signChallenge` RETURNS.** The card's answer to a `pso` whose data field
+was this library's own digest, taken with the algorithm the CALLER chose, of the
+challenge the CALLER supplied — and exactly ONE such answer kept during the
+operation. The uniqueness clause is a refusal to guess rather than a claim about
+P1/P2. `readCertificateChain` is covered by the same mechanism at one call, and
+`signChallenge` applies it to the certificate and chain it carries alongside,
+with absence permitted there.
+
+**WHAT A HOST SEES.** `ProfileError.UnprovenReturnValue(key, required, found)`,
+mirroring `ProfileError.unprovenReturnValue(key:required:found:)`. Both operands
+are SHAPES and never octets. It cannot un-ask the card — by the time it throws,
+the card has done whatever the profile told it to — which is exactly why §4.2
+stays: the load refusal stops the ceremony being run, and this stops its result
+being believed.
+
+**WHAT IT DOES NOT CLAIM**, on either platform: that a signature verifies, or that
+P1 and P2 named a signing operation.
+
+`MirroredNamesTest` pins the SEVEN origins as a set and the `summary` strings
+byte for byte; the twin pins the same strings in `RuntimeProvenanceTests`, so
+neither platform can move one alone. `RuntimeProvenanceTest` is eight tests, every
+one executed end to end against `SimulatedCard`, and each carries its own control
+— the same attack run through `run(operationNamed, context)`, which makes no
+promise, where it must yield the attacker's octets.
+
 ### §4.4 — A PROFILE IS OBTAINED BY LOADING ONE, AND BY NOTHING ELSE
 
 **THIS PLATFORM WAS WEAKER AND IS NOT ANY MORE.** `CardProfile` and its six

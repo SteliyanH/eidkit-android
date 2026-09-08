@@ -74,16 +74,30 @@ class SharedArtefactParityTest {
     }
 
     /**
-     * THE PIN MOVED ONCE, IN THE ONE WAY THIS TEST'S OWN MESSAGE ALLOWS: the
-     * artefact was changed on both platforms in one review, and the digest was
-     * re-measured from the two copies together after confirming they matched
-     * byte for byte. The `signChallenge` row now states the shape the loader
-     * enforces — one `hashChallenge` step over the challenge, one producer of
-     * the digest key, and a `pso` writing `signedChallenge` that sends it after
-     * it exists — because a profile author who reads the old row and writes a
-     * profile to it gets a load refusal with no idea why. The invariant this
-     * test holds is byte-identity, and byte-identity is exactly what was
-     * re-established; only the constant that names it moved.
+     * THE PIN HAS MOVED TWICE, EACH TIME IN THE ONE WAY THIS TEST'S OWN MESSAGE
+     * ALLOWS: the artefact was changed on both platforms in one review, and the
+     * digest was re-measured from the two copies together after confirming with
+     * `cmp` that they matched byte for byte. The invariant this test holds is
+     * byte-identity, and byte-identity is exactly what was re-established each
+     * time; only the constant that names it moved.
+     *
+     * FIRST MOVE: the `signChallenge` row began stating the shape the loader
+     * enforces — one `hashChallenge` step over the challenge, one producer of the
+     * digest key, and a `pso` writing `signedChallenge` that sends it after it
+     * exists — because a profile author who read the old row and wrote a profile
+     * to it got a load refusal with no idea why.
+     *
+     * SECOND MOVE, 2026-09-08: the document was DESCRIBING A PREDICATE THAT NO
+     * LONGER EXISTED. It said the pre-write check fires "immediately before the
+     * first `changeReferenceData` step" and that supplying one for an operation
+     * without such a step is refused; the predicate has been
+     * `ProfileStepKind.mayMutateCard` since the four-valued `CardMutation`
+     * landed, so a `signChallenge` reaching `mse` and `pso` gets a barrier and
+     * the old sentence would have told its reader otherwise. A profile author
+     * reading a stale rule about when their own check runs is exactly the reader
+     * this document exists for. The same edit documents the RETURN-TIME
+     * provenance check, which is the other thing an author will meet as a refusal
+     * and could not otherwise look up.
      */
     @Test
     fun theExplanationIsSharedToo() {
@@ -91,7 +105,7 @@ class SharedArtefactParityTest {
         assertNotNull("the profile document must ship in this repository", document.exists().takeIf { it })
         assertEquals(
             "docs/CARD-PROFILE.md no longer matches eidkit-ios. Change it on both platforms in one review.",
-            "30d63938aafd1430dfddb2ac6ad943ff5506e43633056f7f3ba6f49b4ea0b076",
+            "6e06d7c78f9c4e2e9fd6b1af408dd99c420aad7aab348e8b80c907baf98ea3fd",
             sha256(document.readBytes()),
         )
     }
