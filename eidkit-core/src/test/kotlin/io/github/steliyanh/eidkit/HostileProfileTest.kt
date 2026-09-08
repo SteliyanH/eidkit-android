@@ -37,16 +37,14 @@ import org.junit.Test
  */
 class HostileProfileTest {
 
-    /** The load must fail with [ProfileError.InvalidValue], and its path is returned. */
-    private fun refusedPath(json: String): String {
-        try {
-            Fixtures.profile(json)
-        } catch (refusal: ProfileError.InvalidValue) {
-            return refusal.path
-        }
-        fail("the profile was accepted; expected a load-time refusal")
-        return ""
-    }
+    /**
+     * The load must fail with [ProfileError.InvalidValue], and its path is
+     * returned. The body moved to [Fixtures] when [SignedValueProvenanceTest]
+     * came to need the same thing; this forwards so that a test here still reads
+     * as `refusedPath(...)`. Mirrors the twin, where it moved to
+     * `HostileProfile` for the same reason.
+     */
+    private fun refusedPath(json: String): String = Fixtures.refusedPath(json)
 
     // ── 1. A write in an operation the library says does not write ───────
 

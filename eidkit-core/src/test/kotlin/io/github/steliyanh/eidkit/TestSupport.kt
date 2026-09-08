@@ -6,12 +6,15 @@ package io.github.steliyanh.eidkit
 import io.github.steliyanh.eidkit.core.StatusWord
 import io.github.steliyanh.eidkit.core.TransportError
 import io.github.steliyanh.eidkit.operations.ContextKey
+import io.github.steliyanh.eidkit.operations.StandardOperation
 import io.github.steliyanh.eidkit.profile.CardProfile
 import io.github.steliyanh.eidkit.profile.CardProfileLoader
+import io.github.steliyanh.eidkit.profile.ProfileError
 import io.github.steliyanh.eidkit.transport.CardTransport
 import io.github.steliyanh.eidkit.transport.CardTransportCapabilities
 import io.github.steliyanh.eidkit.transport.CommandAPDU
 import io.github.steliyanh.eidkit.transport.ResponseAPDU
+import org.junit.Assert.fail
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
 
@@ -339,5 +342,83 @@ object Fixtures {
     fun mutating(json: String, replace: String, with: String): String {
         require(json.contains(replace)) { "fixture mutation target not found: $replace" }
         return json.replace(replace, with)
+    }
+
+    // ── Editing a step list STRUCTURALLY ─────────────────────────────────
+    //
+    // `mutating` is textual, which is enough to rename a thing or delete a
+    // line and is not enough to REORDER one. `SignedValueProvenanceTest` loads
+    // every ordering of the signing step list, so it needs the list as a list.
+    //
+    // These read the fixture's own steps out and put them back; nothing is
+    // typed out again, so no test that uses them names a file identifier, a key
+    // reference or a command parameter. Mirrors the twin's `HostileProfile`,
+    // which does the same thing through `JSONSerialization` — Kotlin has no
+    // JSON parser on this test classpath, and adding a dependency to a test in
+    // order to move six strings around would be the larger change.
+
+    /** The span of `signChallenge`'s `steps` array in [json], brackets included. */
+    private fun signingStepsRange(json: String): IntRange {
+        val operation = json.indexOf("\"${StandardOperation.signChallenge}\"")
+        require(operation >= 0) { "the fixture defines no ${StandardOperation.signChallenge}" }
+        val open = json.indexOf('[', json.indexOf("\"steps\"", operation))
+        var depth = 0
+        for (index in open until json.length) {
+            when (json[index]) {
+                '[', '{' -> depth++
+                ']', '}' -> {
+                    depth--
+                    if (depth == 0) return open..index
+                }
+            }
+        }
+        error("the fixture's step list is not terminated")
+    }
+
+    /** The step objects of [block], each as the JSON text the fixture holds. */
+    private fun splitSteps(block: String): List<String> {
+        val steps = mutableListOf<String>()
+        var depth = 0
+        var start = 0
+        block.forEachIndexed { index, character ->
+            when (character) {
+                '{' -> {
+                    if (depth == 0) start = index
+                    depth++
+                }
+                '}' -> {
+                    depth--
+                    if (depth == 0) steps += block.substring(start, index + 1)
+                }
+                else -> Unit
+            }
+        }
+        return steps
+    }
+
+    /** [EXAMPLE_CARD]'s `signChallenge` steps, one JSON object per entry. */
+    fun signingSteps(): List<String> = splitSteps(EXAMPLE_CARD.substring(signingStepsRange(EXAMPLE_CARD)))
+
+    /** [EXAMPLE_CARD] with its `signChallenge` steps replaced by [steps]. */
+    fun withSigningSteps(steps: List<String>): String =
+        EXAMPLE_CARD.replaceRange(signingStepsRange(EXAMPLE_CARD), steps.joinToString(",\n", "[\n", "\n]"))
+
+    /** One string-valued field of a step, read out of its JSON text. */
+    fun field(step: String, name: String): String? =
+        Regex("\"$name\"\\s*:\\s*\"([^\"]*)\"").find(step)?.groupValues?.get(1)
+
+    /**
+     * The load must fail with [ProfileError.InvalidValue], and its path is
+     * returned. Shared by the two suites that attack a profile, the way the
+     * twin's `HostileProfile.refusedPath` is.
+     */
+    fun refusedPath(json: String): String {
+        try {
+            profile(json)
+        } catch (refusal: ProfileError.InvalidValue) {
+            return refusal.path
+        }
+        fail("the profile was accepted; expected a load-time refusal")
+        return ""
     }
 }
