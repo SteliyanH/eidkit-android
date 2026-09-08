@@ -4,6 +4,7 @@
 package io.github.steliyanh.eidkit
 
 import io.github.steliyanh.eidkit.core.CardError
+import io.github.steliyanh.eidkit.core.TransportError
 import io.github.steliyanh.eidkit.core.aesDecrypt
 import io.github.steliyanh.eidkit.core.aesEncrypt
 import io.github.steliyanh.eidkit.protocols.CardAccess
@@ -14,6 +15,8 @@ import io.github.steliyanh.eidkit.protocols.PACEMappingType
 import io.github.steliyanh.eidkit.protocols.SecureMessaging
 import io.github.steliyanh.eidkit.protocols.SecureMessagingSessionKeyGenerator
 import io.github.steliyanh.eidkit.protocols.SecureMessagingSessionKeyGenerator.Mode
+import io.github.steliyanh.eidkit.protocols.SecurityInfo
+import kotlinx.coroutines.runBlocking
 import org.bouncycastle.crypto.params.ECDomainParameters
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -548,6 +551,106 @@ class SpecPACEVectorTest {
      * worked example; the framing is DER.
      */
     private fun cardAccessFile(oid: String, parameterId: Int?): ByteArray = wrapSet(innerSequence(oid, parameterId))
+
+    // ── A protocol this library does not implement must FAIL ─────────────
+
+    /**
+     * PACE-CAM WAS SILENTLY DOWNGRADED TO GENERIC MAPPING AND REPORTED AS
+     * SUCCESS.
+     *
+     * The CAM object identifiers are accepted by [PACEInfo], `cam` ran the
+     * Generic Mapping path in step 2, and step 4 read the chip's authentication
+     * token and ignored the encrypted chip-authentication object beside it —
+     * which is the ONLY thing CAM adds over GM. Secure messaging was then
+     * installed and PACE reported success, with the property the card advertised
+     * CAM in order to prove never checked.
+     *
+     * Refused before MSE:Set AT, so the counter is the second half of the
+     * assertion: no command is sent under a protocol whose semantics do not
+     * exist in this code.
+     */
+    @Test
+    fun chipAuthenticationMappingIsRefusedBeforeAnyCommandIsSent() {
+        val access = CardAccess.parse(
+            wrapSet(
+                innerSequence(SecurityInfo.idPACEECDHCAMAESCBCCMAC128, PACEInfo.paramIDECPBrainpoolP256R1),
+            ),
+        )
+        val channel = CountingChannel()
+        val failure = runCatching {
+            runBlocking { PACEHandler(access, channel).doPACE(ByteArray(SIX_DIGIT_PASSWORD_OCTETS), 1) }
+        }.exceptionOrNull()
+        assertTrue("expected UnsupportedMappingType, got $failure", failure is CardError.UnsupportedMappingType)
+        assertEquals(PACEMappingType.cam.name, (failure as CardError.UnsupportedMappingType).mappingType)
+        assertEquals("no command may be sent under an unimplemented protocol", 0, channel.commands)
+        assertEquals("and no secure messaging may be installed", 0, channel.installations)
+    }
+
+    /** Integrated Mapping is refused in the SAME PLACE, as it always was here. */
+    @Test
+    fun integratedMappingIsRefusedBeforeAnyCommandIsSent() {
+        val access = CardAccess.parse(
+            wrapSet(
+                innerSequence(SecurityInfo.idPACEECDHIMAESCBCCMAC128, PACEInfo.paramIDECPBrainpoolP256R1),
+            ),
+        )
+        val channel = CountingChannel()
+        val failure = runCatching {
+            runBlocking { PACEHandler(access, channel).doPACE(ByteArray(SIX_DIGIT_PASSWORD_OCTETS), 1) }
+        }.exceptionOrNull()
+        assertTrue("expected UnsupportedMappingType, got $failure", failure is CardError.UnsupportedMappingType)
+        assertEquals(0, channel.commands)
+    }
+
+    /**
+     * And Generic Mapping still gets past the refusal — it fails later, at the
+     * card, which is what proves the guard is about the mapping and not about
+     * PACE.
+     */
+    @Test
+    fun genericMappingIsNotRefusedByTheMappingGuard() {
+        val access = CardAccess.parse(
+            wrapSet(
+                innerSequence(SecurityInfo.idPACEECDHGMAESCBCCMAC128, PACEInfo.paramIDECPBrainpoolP256R1),
+            ),
+        )
+        val channel = CountingChannel()
+        runCatching {
+            runBlocking { PACEHandler(access, channel).doPACE(ByteArray(SIX_DIGIT_PASSWORD_OCTETS), 1) }
+        }
+        assertTrue("Generic Mapping must reach the card", channel.commands > 0)
+    }
+
+    /**
+     * A channel that refuses everything and COUNTS what it was asked to do.
+     *
+     * The count is the point: "the ceremony failed" and "the ceremony never
+     * started" are different answers, and only the second is what refusing an
+     * unimplemented protocol means.
+     */
+    private class CountingChannel : io.github.steliyanh.eidkit.protocols.PACEChannel {
+        var commands: Int = 0
+            private set
+        var installations: Int = 0
+            private set
+
+        override suspend fun setAuthenticationTemplate(oid: String, keyReference: Byte, domainId: Int?) {
+            commands++
+            throw TransportError.NotConnected
+        }
+
+        override suspend fun generalAuthenticate(data: ByteArray, expectedLength: Int, isLast: Boolean): ByteArray {
+            commands++
+            throw TransportError.NotConnected
+        }
+
+        override fun installSecureMessaging(secureMessaging: SecureMessaging) {
+            installations++
+        }
+    }
+
+    /** A password length, not a password: six octets, all zero. */
+    private val SIX_DIGIT_PASSWORD_OCTETS = 6
 
     private fun innerSequence(oid: String, parameterId: Int?): ByteArray {
         val encoded = org.bouncycastle.asn1.ASN1ObjectIdentifier(oid).encoded

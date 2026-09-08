@@ -897,11 +897,28 @@ public class PACEHandler(private val cardAccess: CardAccess, private val channel
                     "this card offers finite-field Diffie-Hellman, which is out of scope",
             )
         }
+        // NEITHER INTEGRATED NOR CHIP AUTHENTICATION MAPPING IS IMPLEMENTED, AND
+        // BOTH ARE REFUSED BEFORE A SINGLE COMMAND IS SENT.
+        //
         // spec-cite BSI TR-03110 part 3 3.4.2 — Integrated Mapping is a distinct
-        // mapping and is not implemented. Chip Authentication Mapping performs
-        // Generic Mapping for step 2 and differs only in step 4, so it is allowed
-        // this far.
-        if (mappingType == PACEMappingType.im) {
+        // mapping and has never been implemented here.
+        //
+        // spec-cite BSI TR-03110 part 3 3.2.2 and 3.2.4 — Chip Authentication
+        // Mapping performs Generic Mapping in step 2 and differs in step 4,
+        // where the chip returns encrypted chip-authentication data in DO'8A'
+        // ALONGSIDE its authentication token. That data is what CAM exists for:
+        // it is the evidence that the chip holds a genuine static key pair, and
+        // verifying it is the whole of the difference between CAM and GM.
+        //
+        // This library does not verify it — step 4 read DO'86' and ignored DO'8A'
+        // entirely. So a CAM card was silently run through the GENERIC MAPPING
+        // ceremony, secure messaging was installed, and PACE reported SUCCESS,
+        // while the one property the card advertised CAM in order to prove had
+        // not been checked at all. A protocol that is not implemented must FAIL,
+        // not quietly become the weaker one next to it. It is refused here,
+        // ahead of MSE:Set AT, so no command is sent under a protocol whose
+        // semantics do not exist in this code.
+        if (mappingType != PACEMappingType.gm) {
             throw CardError.UnsupportedMappingType(mappingType.name)
         }
 
@@ -1144,9 +1161,12 @@ public class PACEHandler(private val cardAccess: CardAccess, private val channel
             Log.pace.error("Card authentication token mismatch")
             throw CardError.PACEFailed(PACEStep.keyAgreement, "card authentication token mismatch")
         }
-        // Chip Authentication Mapping would read the encrypted chip authentication
-        // data from the next data object here. Not implemented: no card this
-        // library targets has advertised CAM.
+        // CHIP AUTHENTICATION MAPPING WOULD READ THE ENCRYPTED CHIP
+        // AUTHENTICATION DATA FROM THE NEXT DATA OBJECT HERE, AND DOES NOT.
+        // THAT IS WHY CAM IS NOW REFUSED IN `doPACE` RATHER THAN ARRIVING HERE:
+        // this line used to be reached by a CAM card, which then completed the
+        // Generic Mapping ceremony and was reported as a successful PACE run
+        // with the one property CAM exists to establish unchecked.
         return Pair(encKey, macKey)
     }
 
