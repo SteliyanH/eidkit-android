@@ -49,8 +49,12 @@
 # tree with EIDKIT_EXTRA_RULES=/path/to/private.rules and both halves run
 # together. Nothing in this repository has to know what is in it.
 #
-# This file, the engine, the allowlist and the fixture corpus are excluded from
-# every scan.
+# THIS FILE, THE ENGINE AND tools/no-card-constants.sh ARE NO LONGER EXCLUDED
+# FROM ANY SCAN. They used to be, along with the allowlist and the corpus —
+# five paths, of which four were never earned here. Two remain, the corpus and
+# the allowlist, excluded by tools/no-card-constants.sh rather than by this
+# file, printed on every run, and both still read by a private denylist. See
+# the guardByteRun rule below and the comment on EXCLUDED_RE in that script.
 #
 # FORMAT — whitespace separated; for `wording` and `context` the last field may
 # contain spaces.
