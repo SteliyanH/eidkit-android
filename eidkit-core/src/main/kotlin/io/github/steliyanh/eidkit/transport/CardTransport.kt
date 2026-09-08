@@ -71,15 +71,30 @@ public data class CardTransportCapabilities(
  *     visibility of final fields after construction. A class with a `var`, or
  *     with a `val` pointing at a mutable collection or a `ByteArray` it hands
  *     out, is not, and must guard it.
- *  2. **[transceive] may be CALLED from any thread. It is NOT required to be
- *     correct when two calls OVERLAP.** Overlap is refused one layer up, by
- *     `CardConnection`. These two are constantly confused and must not be: this
- *     contract is about MEMORY safety, not about protocol reentrancy. A card is
- *     a single-session device and nothing here changes that.
+ *  2. **[transceive] may be CALLED from any thread, and two OVERLAPPING calls
+ *     are REFUSED rather than undefined.** This clause used to read "NOT
+ *     required to be correct when two calls OVERLAP … overlap is refused one
+ *     layer up, by `CardConnection`". That is no longer the position on either
+ *     platform. An implementation holding state that a second concurrent call
+ *     would corrupt refuses that call ITSELF, with
+ *     [io.github.steliyanh.eidkit.core.TransportError.SessionAlreadyInProgress]
+ *     — the same value `DirectCardConnection` raises, so a host meets one rule
+ *     and not two. `NFCCardTransport` and `SecureMessagingWrapper` both do; the
+ *     four pure decorators hold nothing to corrupt and simply forward, so the
+ *     refusal reaches the caller from whichever stage in the chain owns state.
+ *     It moved because each of those types has a public constructor and a
+ *     public [transceive]: an assertion may not rest on a collaborator the
+ *     caller can decline to use. MEMORY safety and protocol reentrancy are
+ *     still two different claims and are constantly confused — but "undefined
+ *     under overlap" is no longer the answer to the second one. A card is a
+ *     single-session device and nothing here changes that; only who enforces
+ *     it has changed.
  *
- * Exactly THREE types in this library carry an assertion no compiler can check,
- * and all three rest on the same two facts — a platform type with no documented
- * thread safety, and a single owner guaranteed above them:
+ * Exactly THREE types in this library carry an assertion no compiler can check.
+ * All three rest on a platform type with no documented thread safety. Two of
+ * them now guarantee the single owner THEMSELVES; the third still rests on
+ * `DirectCardConnection` above it, which is a recorded open item argued in
+ * `UsbCCIDBulkLink`'s KDoc and in docs/API-NAMES.md §1.1a:
  *
  *  1. `NFCCardTransport` in `eidkit-android` (an ordinary Java `IsoDep` object
  *     with no thread-safety documentation, the exact position CoreNFC leaves

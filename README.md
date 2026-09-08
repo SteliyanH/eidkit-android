@@ -67,6 +67,53 @@ corrected rather than softened. The real limits are narrower and harder:
 
 ---
 
+## Two behaviours to know before you choose this library
+
+Both are refusals, and both are refusals a caller can see.
+
+### PACE-CAM is REFUSED, not performed
+
+PACE runs **Generic Mapping only**. A card announcing Chip Authentication Mapping
+or Integrated Mapping is refused with `CardError.UnsupportedMappingType`, thrown
+before MSE:Set AT, so no command is ever sent under a protocol whose semantics do
+not exist in this code.
+
+CAM performs Generic Mapping in step 2 and differs in step 4, where the chip
+returns encrypted chip-authentication data alongside its authentication token.
+That object is the whole point of CAM: it is the evidence that the chip holds a
+genuine static key pair, and verifying it is the entire difference between CAM
+and Generic Mapping. **This library does not verify it.** So a CAM card used to
+be run through the Generic Mapping ceremony, secure messaging was installed, and
+PACE reported success while the one property the card advertised CAM in order to
+prove had never been checked. A protocol that is not implemented must fail, not
+quietly become the weaker one standing next to it. If your card offers only CAM,
+this library will not talk to it, and that is the correct outcome.
+
+### What a host's signature is actually over
+
+`signChallenge` takes a `digest` parameter. **The card signs that digest of the
+UTF-8 octets of the challenge exactly as you supplied them.** Nothing is
+prepended, this library constructs no DigestInfo, and no encoding is applied to
+the challenge first — your verifier recomputes the same digest over the same
+octets.
+
+```kotlin
+// `digest` defaults to SigningDigest.default, which is sha256.
+val signed = reader.signChallenge(challenge, pin, can, CardKeyType.rsa)
+```
+
+**SHA-256 is the floor, and the floor is the TYPE rather than a check.**
+`SigningDigest` has three entries — `sha256` (the default), `sha384`, `sha512` —
+and **no `sha1`**, so a SHA-1 signature cannot be asked for. It used to be derived
+from the negotiated PACE cipher through ICAO 9303-11 §9.7.1, which is a
+key-derivation rule and is correct where it lives; it selects SHA-1 for
+Triple-DES and AES-128, the commonest configuration in the field. A qualified
+signing key was therefore signing a SHA-1 digest, chosen by an object identifier
+read out of `EF.CardAccess` — the untrusted peer. Key derivation still follows
+§9.7.1 unchanged; the two are decoupled, not merged.
+
+---
+
 ## What is Android-only, and it is a real capability
 
 **USB CCID readers.** iOS is contactless-only; CoreNFC has no counterpart. It is

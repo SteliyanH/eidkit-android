@@ -1,8 +1,17 @@
 # The host owns the reader session
 
 **Status:** this document describes the integration this library is designed
-around. The transports it names are scaffolded, not implemented; see
-`docs/API-NAMES.md` for what exists today.
+around, and **the transports it names are implemented.** This line used to read
+"scaffolded, not implemented", which was true when it was written and stopped
+being true when the two transports landed — a status line telling a host the
+library does not work is the most expensive kind of stale record, because the
+reader stops before reaching anything else. `NFCCardTransport` speaks to
+`IsoDep` and `CCIDCardTransport` speaks USB CCID, both through a seam thin
+enough that every decision above it runs on a plain JVM against a fake; what
+still needs a device is listed in each transport's KDoc and is about ten lines,
+none of it a decision. **No real card has touched this code**, which is the
+limitation that does still stand — see `war-council.yaml`, PROOF LADDER. See
+`docs/API-NAMES.md` for the per-type ledger.
 
 EIDKit owns no `IsoDep`, no `NfcAdapter`, no `UsbManager` and no `Activity`. It
 declares no permission and no hardware feature in its manifest — a library that

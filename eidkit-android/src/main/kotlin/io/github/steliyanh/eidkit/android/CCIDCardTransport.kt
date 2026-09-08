@@ -13,6 +13,7 @@ import io.github.steliyanh.eidkit.transport.ResponseAPDU
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
@@ -173,12 +174,43 @@ public class CCIDCardTransport(
      * so this should never be contended; it is atomic anyway, because "should
      * never" is not a memory model.
      *
+     * **WHAT THIS BUYS, AND WHAT IT DOES NOT.** Two interleaved exchanges on one
+     * link are DETECTED here — the sequence check in [verify] turns them into a
+     * named [TransportError.ProtocolViolation] rather than into a wrong answer
+     * silently accepted. They are not REFUSED. `NFCCardTransport` and
+     * `SecureMessagingWrapper` each claim their exchange and refuse a second
+     * concurrent one, because an assertion may not rest on a collaborator the
+     * caller can decline to use, and [transceive] here is public exactly as
+     * theirs are. **Failing differently is not being safe**, and this is the
+     * method the exchange-level claim belongs on — not `UsbCCIDBulkLink`, whose
+     * two methods are transfers rather than exchanges. Recorded as an open item
+     * in docs/API-NAMES.md §1.1a and in `UsbCCIDBulkLink`'s KDoc.
+     *
      * IT WRAPS AT TWO HUNDRED AND FIFTY-SIX, NOT AT TWO HUNDRED AND FIFTY-FIVE.
      * The predecessor took its counter modulo two hundred and fifty-five, which
      * skips a value bSeq can hold. Harmless in practice and wrong on its face;
      * the mask below is what a one-byte field means.
      */
     private val sequenceSource = AtomicInteger(-1)
+
+    /**
+     * Claimed for the whole of ONE APDU EXCHANGE, which is the unit that must
+     * not overlap.
+     *
+     * THE REFUSAL BELONGS HERE, NOT ON THE SEAM BELOW. `CCIDBulkLink` is
+     * `write` and `read`; one exchange is MANY transfers — a chained command,
+     * a chained response, and any number of time extensions. A busy flag on
+     * those two methods would refuse two simultaneous TRANSFERS while still
+     * admitting two interleaved EXCHANGES: A writes, B writes, A reads B's
+     * answer. It would read exactly like the guarantee `NFCCardTransport` and
+     * `SecureMessagingWrapper` now make, and guarantee strictly less.
+     *
+     * The atomic sequence number DETECTS that interleaving and reports
+     * `ProtocolViolation`. Detecting is not refusing, and this class is public
+     * and constructible, so it may not rest its thread-safety on a caller
+     * choosing to use `CardConnection`.
+     */
+    private val exchangeInFlight = AtomicBoolean(false)
 
     /**
      * One APDU exchange, off the caller's thread.
@@ -208,12 +240,19 @@ public class CCIDCardTransport(
      *   a missing card, and an exception raised below the seam.
      */
     override suspend fun transceive(command: CommandAPDU): ResponseAPDU = withContext(Dispatchers.IO) {
-        typed {
-            val encoded = command.serialize()
-            if (encoded.size > capabilities.maxCommandLength) {
-                throw TransportError.CommandTooLong(encoded.size, capabilities.maxCommandLength)
+        if (!exchangeInFlight.compareAndSet(false, true)) {
+            throw TransportError.SessionAlreadyInProgress
+        }
+        try {
+            typed {
+                val encoded = command.serialize()
+                if (encoded.size > capabilities.maxCommandLength) {
+                    throw TransportError.CommandTooLong(encoded.size, capabilities.maxCommandLength)
+                }
+                ResponseAPDU.fromRawEncoding(exchange(encoded))
             }
-            ResponseAPDU.fromRawEncoding(exchange(encoded))
+        } finally {
+            exchangeInFlight.set(false)
         }
     }
 

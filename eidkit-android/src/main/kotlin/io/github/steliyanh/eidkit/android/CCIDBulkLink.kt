@@ -43,6 +43,16 @@ package io.github.steliyanh.eidkit.android
  * flight at a time because `DirectCardConnection` refuses overlap. The
  * implementation that holds a real `UsbDeviceConnection` — `UsbCCIDBulkLink` —
  * carries assertion 3 of 3, argued on that class.
+ *
+ * **THAT SENTENCE IS THE ONE THE OTHER TWO ASSERTIONS STOPPED RELYING ON, AND
+ * IT IS STILL WHAT THIS PATH RESTS ON.** `NFCCardTransport` and
+ * `SecureMessagingWrapper` each refuse a second concurrent exchange themselves;
+ * nothing on the CCID path does. The exchange-level refusal belongs on
+ * `CCIDCardTransport.transceive`, not on the two methods below — one APDU
+ * exchange is many transfers, so a flag here would refuse simultaneous
+ * transfers while still permitting interleaved exchanges. The open item is
+ * argued in full in `UsbCCIDBulkLink`'s KDoc and recorded in
+ * docs/API-NAMES.md §1.1a.
  */
 public interface CCIDBulkLink {
 

@@ -6,14 +6,20 @@ is the failure mode the contract exists to prevent. What lives here is the
 **ledger** — one row per contract type, saying whether this platform has it, and
 in what state.
 
-**Last verified against the source tree:** 2026-09-07 (the two platform
-transports landed, and with them the last stub. `NFCCardTransport` speaks to
-`IsoDep` and `CCIDCardTransport` speaks USB CCID, both through a seam thin enough
-that everything either of them DECIDES runs on a plain JVM. **Nothing in this
+**Last verified against the source tree:** 2026-09-08 (the security remediation:
+§1.1's overlap contract is now a REFUSAL owned by each stateful transport, §5
+gains `SigningDigest` and the PACE-CAM refusal, §6's constructor loses
+`recordTranscripts` and `signChallenge` gains `digest`, and a profile whose
+`establishSession` writes is refused at load. The two platform transports landed
+before that, and with them the last stub: `NFCCardTransport` speaks to `IsoDep`
+and `CCIDCardTransport` speaks USB CCID, both through a seam thin enough that
+everything either of them DECIDES runs on a plain JVM. **Nothing in this
 repository raises `NotImplementedError` any more.**).
-**Contract revision covered:** the 2026-09-07 revision of the iOS document,
-including §1.1 (thread safety), §2.1 (the host owns the reader session) and §2.2
-(`CardSessionStatus` is two cases).
+**Contract revision covered:** the 2026-09-08 revision of the iOS document,
+including §1.1 (thread safety, and the overlap refusal), §2.1 (the host owns the
+reader session), §2.2 (`CardSessionStatus` is two cases), §5.1 (`SigningDigest`
+and what a signature is over) and §6.3 (the `PreWriteCheck` seam and the
+load-time refusal).
 
 > **COORDINATES SETTLED, 2026-09-08.** The Kotlin package is
 > `io.github.steliyanh.eidkit` and the Maven group is `io.github.steliyanh`.
@@ -41,8 +47,22 @@ including §1.1 (thread safety), §2.1 (the host owns the reader session) and §
 
 A stub is not a placeholder for a decision — the decisions are made and written
 into the doc comments. It is a placeholder for **bytes**, and no bytes are ported
-by transcription: each wave lands behind a byte-parity harness against the
-predecessor plus known-answer vectors from the published specification.
+by transcription.
+
+**This paragraph used to end "each wave lands behind a byte-parity harness
+against the predecessor plus known-answer vectors from the published
+specification", and NO SUCH HARNESS HAS EVER EXISTED IN THIS TEST TREE.** The
+sentence was inherited from the iOS twin, where the predecessor was the artefact
+being extracted and parity was the right first question. What every wave here
+actually lands behind is a SPEC-DERIVED ORACLE: the 94-vector published
+known-answer corpus, held byte-identical to the twin's copy and pinned by
+SHA-256 in `SpecVectorCorpusTest`, plus the three SHA-256-pinned shared
+artefacts and a transport-level ceremony test. That is a STRONGER bar and not a
+relaxation, and the reason is the same objection this repository already applies
+one level down: **a symmetric-agreement test is blind to a shared defect.** The
+predecessor is a translation of an upstream whose defects are itemised in
+`war-council.yaml`, so agreeing with it byte for byte would have certified them.
+The PROOF LADDER there now says this in the same words.
 
 **There are no stubs left.** The column is kept because a later wave may add one,
 and because `NotYetPortedTest` is the mechanism that stops one being left behind
@@ -99,6 +119,7 @@ NFC, four for CCID — and none of it is a decision.
 | Obligation | Status |
 |---|---|
 | `CardTransport` / `CardTransportWrapper` state the obligation in KDoc, in the contract's own words | **present** |
+| **overlap is REFUSED, not undefined** | **present.** The contract used to read "`transceive` … is NOT required to be correct when two calls OVERLAP. Overlap is refused one layer up, by `CardConnection`." That is no longer the position on either platform. A conformer holding state a second concurrent call would corrupt refuses that call itself, with `TransportError.SessionAlreadyInProgress` — the same value `DirectCardConnection` raises. `NFCCardTransport` and `SecureMessagingWrapper` both do; the four pure decorators hold nothing to corrupt and forward. The reason it moved: each type's constructor and `transceive` are public, so a host may build one and never put a `CardConnection` near it, and an assertion may not rest on a collaborator the caller can decline to use. Pinned by `NFCCardTransportTest` against `FakeNFCLink` and by `TransportWrapperTest` — **and this platform can prove BOTH, where the twin can prove only the wrapper**, because CoreNFC's tag protocol has no constructible conformer |
 | four pure decorators own nothing but `base` | **present** |
 | `RecordingWrapper` guards its mutation and returns a snapshot | **present**, pinned by `ThreadSafetyContractTest` — the snapshot by construction and the GUARD under contention |
 | `ReplayTransport` claims and advances its cursor as one step | **present**, pinned under contention. Removing either guard fails exactly the test that names it |
@@ -129,13 +150,41 @@ on**, and it was approved for that reason and no other:
    else, so the asserted surface is twenty lines. `CCIDCardTransport` above it
    holds no platform handle and makes no claim — it holds a `CCIDBulkLink`,
    which in a test is a plain object.
-3. **One owner at a time is guaranteed ABOVE it**, by `DirectCardConnection`
-   refusing a concurrent `withTransport`. That refusal is load-bearing for this
-   assertion, and it is not a convenient observation: the twin's ceremony suite
-   planted mutations that only a single-owner channel survives — a second PACE
-   run whose keys never replace the first, a send-sequence counter that does not
-   advance, and one instruction slipping past the established channel — and
-   every one was caught.
+3. **One owner at a time — AND THIS IS THE ONE CLAIM OF THE THREE THAT IS NOT
+   OWNED BY THE TYPE THAT MAKES IT.** It is recorded here as an OPEN ITEM
+   rather than as settled, because the other two assertions stopped resting on
+   `DirectCardConnection` in the same pass and this one did not. What it rests
+   on today: `DirectCardConnection` refusing a concurrent `withTransport`, plus
+   `CCIDCardTransport` sequencing frames through an `AtomicInteger` and
+   matching every answer against the sequence number it sent — so two
+   interleaved exchanges produce a named `TransportError.ProtocolViolation`
+   rather than a wrong answer. **That is failing DIFFERENTLY, and failing
+   differently is not being safe.** The refusal below it is load-bearing and
+   has been shown to be: the twin's ceremony suite planted mutations that only
+   a single-owner channel survives — a second PACE run whose keys never replace
+   the first, a send-sequence counter that does not advance, and one
+   instruction slipping past the established channel — and every one was
+   caught.
+
+   **Why the same treatment was NOT simply applied here, on reading the code.**
+   The other two are `CardTransport`s whose `transceive` IS one exchange, so
+   the unit each can claim is exactly the unit that must not overlap.
+   `UsbCCIDBulkLink` is a bulk-transfer seam — `write` and `read` — and one
+   APDU exchange is many of those: chained command blocks, chained response
+   blocks, and time extensions. A busy flag on those two methods would refuse
+   two SIMULTANEOUS transfers while still permitting two interleaved
+   EXCHANGES — thread A writes, thread B writes, and A reads B's answer — which
+   is the failure that already exists. It would read exactly like the other two
+   and guarantee strictly less, which is the shape of record this project's
+   whole history is about. **The exchange-level claim belongs on
+   `CCIDCardTransport.transceive`**, which is the type whose method is one
+   exchange, and putting it there is a code change with its own review rather
+   than a documentation edit. `ThreadSafetyAssertionCountTest` also pins
+   `UsbCCIDBulkLink` at three `val`s and no mutable field, in its own words
+   because *"a fourth field, or a mutable one, is a different class from the
+   one that was reviewed"* — the twenty-line confined seam IS claim 2 — so a
+   lock and a flag added here would fail that test and would spend claim 2 to
+   buy a weaker version of claim 3.
 
 **The counts, per repository, because they differ and both are stated:**
 
@@ -293,6 +342,32 @@ the wire at run time.
 asserts it by enumerating the type's fields — because the predecessors put the
 reference byte in the raw value and then hard-coded one of the two.
 
+### §4.2 — A PROFILE WHOSE `establishSession` WRITES IS REFUSED AT LOAD
+
+**Present on both platforms, and no new error case was invented for it.**
+`CardProfileLoader` walks `establishSession`'s step list and throws
+`ProfileError.InvalidValue`, naming `operations.establishSession.steps[n].op`
+and saying that the step writes to the card while session establishment runs
+before any pre-write check can see what the card returned.
+
+**The attack it refuses.** `EIDReader` runs `establishSession` before every
+operation and runs it WITHOUT the caller's `beforeWriting` check, because at
+that point the card has returned nothing for a check to inspect. A hostile
+profile exploited exactly that gap: put a `changeReferenceData` step into
+`establishSession`, and a SECOND one into the operation the host actually asked
+for, so the `NoWriteStepToGuard` validation still accepts the host's callback
+and the host believes it is guarded while an unguarded write has already
+happened.
+
+**Why at load rather than at run time.** Running `establishSession` under the
+same barrier was the alternative and it is worse: the barrier's whole content is
+a snapshot of what the card has returned so far, and before session
+establishment that snapshot is empty — the check would be handed nothing to
+decide on and would have to say yes. The limit is stated rather than hidden: a
+`native` step is not a write, so a host that registers a writing native
+operation into `establishSession` owns that, because the library cannot see
+inside code the host supplied.
+
 ### §4.1 — THE SHIPPED TEMPLATE IS A WORKED EXAMPLE, AND IT USED TO BE EMPTY
 
 `template-profile.json` was nine sections with six of them `{}`. It proved the
@@ -340,12 +415,18 @@ must have.
 
 ## 5. Protocol engines
 
-Everything in this section is a stub, and everything in it is a later mission
-with its own byte-parity harness.
+**NOTHING IN THIS SECTION IS A STUB.** This paragraph used to read *"Everything
+in this section is a stub, and everything in it is a later mission with its own
+byte-parity harness"*, and it was true when it was written and has been false
+since the crypto waves landed — the table immediately below it says **present**
+on every row, which is how a stale line survives: nobody reads the sentence
+above a table that contradicts it. What each row is actually proved against is
+recorded after the table, and it is not byte-parity against the predecessor.
 
 | Contract name | Status |
 |---|---|
-| `PACEHandler` (`doPACE`, `hashChallenge`) | **present** — the four steps of TR-03110-3 §3.2 |
+| `PACEHandler` (`doPACE`, `hashChallenge`) | **present** — the four steps of TR-03110-3 §3.2. `hashChallenge` takes a REQUIRED `digest: SigningDigest`; the one-argument form does not exist on either platform. `doPACE` refuses any mapping but Generic before MSE:Set AT — see the PACE-CAM note below |
+| `SigningDigest` | **present** — `sha256`, `sha384`, `sha512`, `default` = `sha256`, and **no `sha1` entry**. Mirrors the twin entry for entry. `specName` and `hashAlgorithm` are constructor properties here; the twin keeps `hashAlgorithm` internal, which is a visibility difference and not a name one |
 | `PACEChannel` (all three members) | **present** — an interface with no body to port, and `CardSession` satisfies it |
 | `PACEInfo` and its `getX()` accessors | **present** — divergence 3, the accessors are kept |
 | `PACEPrivateKeySource` | **present**, **internal** — the two values §3.2.2 and §3.2.3 require to be random. Default is the CSPRNG; using it logs by role and never by value |
@@ -392,6 +473,56 @@ only consumer immediately refuses would be exactly the untested branch on the mo
 security-sensitive page that the declared boundary exists to avoid. The error a
 caller sees is identical.
 
+### PACE-CAM IS REFUSED, NOT PERFORMED — AND THE TWIN HAS NOW JOINED THIS SIDE
+
+`PACEMappingType` keeps all three entries — `gm`, `im`, `cam` — because
+EF.CardAccess can announce any of them and the type has to be able to name what
+was read. **Only `gm` is run.** `doPACE` throws
+`CardError.UnsupportedMappingType` for anything else BEFORE MSE:Set AT, so no
+command is ever sent under a protocol whose semantics do not exist in this code.
+The twin now does the same, and additionally repeats the rule at its step-2
+switch for an interpreter driven straight into that step by its test seam.
+
+**Why CAM had to become a refusal rather than a silent substitution.** Chip
+Authentication Mapping performs Generic Mapping in step 2 and differs in step 4,
+where the chip returns encrypted chip-authentication data alongside its
+authentication token. That object is the whole point of CAM: it is the evidence
+that the chip holds a genuine static key pair, and verifying it is the entire
+difference between CAM and GM. **Neither library verifies it** — step 4 reads the
+chip's public-key object and ignores the chip-authentication one. A CAM card was
+therefore run through the Generic Mapping ceremony, secure messaging was
+installed, and PACE reported SUCCESS while the one property the card advertised
+CAM in order to prove had never been checked. A protocol that is not implemented
+must FAIL, not quietly become the weaker one standing next to it.
+
+### `SigningDigest` — WHAT A HOST'S SIGNATURE IS OVER
+
+`hashChallenge` used to DERIVE its digest from the negotiated PACE cipher through
+ICAO 9303-11 §9.7.1. That rule is a KEY-DERIVATION rule and is entirely correct
+where it lives; it selects SHA-1 for Triple-DES and for AES-128, which is the
+commonest configuration in the field. So a qualified signing key was signing a
+SHA-1 digest, and the object identifier that chose it came out of EF.CardAccess,
+**which is the untrusted peer** — the card chose the digest its own signature
+would be checked against. The two are now decoupled: key derivation still follows
+§9.7.1 unchanged, and the signing digest is a `SigningDigest` with no `sha1`
+entry, **so the floor is the type rather than a check**. A check can be argued
+around, worked around by a spelling, or simply not reached; an entry that does
+not exist cannot be expressed at all.
+
+**What the signature is over.** The card signs the chosen digest of the **UTF-8
+octets of the challenge exactly as the host supplied them**. Nothing is
+prepended, this library constructs no DigestInfo, and no encoding is applied to
+the challenge first. A verifier must compute the same digest over the same
+octets.
+
+**The one signature difference, and it is recorded rather than tidied.** This
+platform's `hashChallenge` takes `challenge: ByteArray` where the twin takes a
+`String` and converts inside. Kotlin `String` is UTF-16 with a lossy
+`toByteArray`, and §1.1's `ByteArray` rule requires the copy this side already
+makes, so the conversion is the caller's here. **The octets hashed are
+identical.** If either side ever changes WHICH octets it hashes, that is a
+cross-repository review.
+
 ---
 
 ## 6. Operations
@@ -407,13 +538,28 @@ caller sees is identical.
 were hard-coded in a predecessor and both are named in the KDoc as such.
 
 ```
-EIDReader(profile, connection, recordTranscripts)
-    signChallenge(challenge, pin, can, keyType): SignedChallenge
+EIDReader(profile, connection)
+    signChallenge(challenge, pin, can, keyType, digest): SignedChallenge
     changePin(oldPin, newPin, can, beforeWriting)
     unblockCard(puk, newPin, can, beforeWriting)
     readCertificateChain(pin, can): CertificateChain
     run(operationNamed, context, beforeWriting)
 ```
+
+**`recordTranscripts` IS GONE FROM THE CONSTRUCTOR ON BOTH PLATFORMS, AND ITS
+REMOVAL IS A FIX RATHER THAN A TIDY-UP.** It switched a `RecordingWrapper` into
+the chain, and `EIDReader` exposed no accessor for the transcript — so the flag
+produced nothing a caller could read, and because the recorder sits ABOVE secure
+messaging it captured the PIN and the new PIN in the clear on the way past. It
+could only cost; it could not pay. A host that genuinely wants a transcript
+builds the card session itself and holds the chain, which is where the recorder
+is reachable.
+
+**`digest` ON `signChallenge` IS NEW AND MIRRORED**, defaulting to
+`SigningDigest.default`, which is SHA-256. It is a parameter for the same kind of
+reason `keyType` is — a decision the caller makes about how the operation runs,
+which used to be made for them by the card. §5 has the whole of it, including
+what the signature is over.
 
 ### §6.3 — `beforeWriting` AND THE `PreWriteCheck` SEAM
 

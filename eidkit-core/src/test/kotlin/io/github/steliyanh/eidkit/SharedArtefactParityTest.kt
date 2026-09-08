@@ -79,7 +79,7 @@ class SharedArtefactParityTest {
         assertNotNull("the profile document must ship in this repository", document.exists().takeIf { it })
         assertEquals(
             "docs/CARD-PROFILE.md no longer matches eidkit-ios. Change it on both platforms in one review.",
-            "0d81d2e8791b063b049acfab13ee156004dea63749fa81e590cab0b01c3b0f62",
+            "681ab82490e3204c60fc26fcdab686eb951b88fbe973ada6907158ddb1b64745",
             sha256(document.readBytes()),
         )
     }

@@ -68,6 +68,39 @@ import io.github.steliyanh.eidkit.core.TransportError
  * interleaved on one connection break the same state in the same way here, and
  * they are refused one layer up rather than tolerated here.
  *
+ * ## CLAIM 3 IS AN OPEN ITEM, AND SAYING SO IS THE POINT OF WRITING IT DOWN
+ *
+ * **The other two assertions stopped resting on `DirectCardConnection` and this
+ * one did not.** [NFCCardTransport] and `SecureMessagingWrapper` now CLAIM the
+ * exchange themselves and refuse a second concurrent one with
+ * [TransportError.SessionAlreadyInProgress], because each one's constructor and
+ * `transceive` are public and an assertion may not rest on a collaborator the
+ * caller can decline to use. That objection applies here word for word: [of]
+ * and this constructor are public, and [CCIDBulkLink] is a public interface.
+ *
+ * **Why the same treatment was not simply applied here.** The unit this class
+ * can claim is not the unit that must not overlap. The other two are
+ * `CardTransport`s whose `transceive` IS one exchange. This is a bulk-transfer
+ * seam of two methods, and one APDU exchange is many transfers: chained command
+ * blocks, chained response blocks, and time extensions. A busy flag on [write]
+ * and [read] would refuse two SIMULTANEOUS transfers while still permitting two
+ * interleaved EXCHANGES — thread A writes, thread B writes, and A reads B's
+ * answer. It would READ exactly like the other two and guarantee strictly less,
+ * which is this project's own signature failure and not an improvement.
+ *
+ * What stands in the gap today, said plainly rather than claimed as equivalent:
+ * `CCIDCardTransport` draws every `bSeq` from an `AtomicInteger` and matches
+ * every answer against the number it sent, so two interleaved exchanges surface
+ * as a named `TransportError.ProtocolViolation` rather than as a wrong answer.
+ * **That is failing DIFFERENTLY, and failing differently is not being safe.**
+ *
+ * **Where the fix belongs.** On `CCIDCardTransport.transceive`, which is the
+ * method that is one exchange. That is a code change with its own review, and
+ * it is not made here. Note also that `ThreadSafetyAssertionCountTest` pins
+ * this class at three `val`s and no mutable field — the confined seam IS claim
+ * 2 — so adding a lock and a flag here would fail that test and would spend
+ * claim 2 to buy a weaker version of claim 3.
+ *
  * The residual risk is exactly one thing, and it is worth stating to a host: a
  * host that keeps its own reference to the `UsbDeviceConnection` and uses it
  * alongside an operation. That host has a bug against the platform's own
