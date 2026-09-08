@@ -226,3 +226,67 @@ unexplainedByteRun|eidkit-core/src/test/kotlin/io/github/steliyanh/eidkit/Shared
 # individually above.
 
 unexplainedByteRun|eidkit-core/src/test/kotlin/io/github/steliyanh/eidkit/SharedArtefactParityTest.kt|7D331A0D5E87C2EB2E7654850A44492E72589D43F271B6F0DEA35006B04B14B8804346A32D27F22BB6402324085A849A15E53A4122ABF09F1E4B34C36C15B6A9|The 2026-09-08 schema digest immediately followed by the 2026-09-08 template digest, as they appear on consecutive lines of the re-pin commit's diff. Two SHA-256 values of shared artefacts, each allowlisted individually above; not a card constant and not one 64-byte value.
+
+# ── History entries: the guard's own comments, before guardByteRun existed ──
+#
+# WHY THESE EXIST, AND WHY THEY ARE NOT A WEAKENING.
+#
+# tools/no-card-constants.sh used to exclude five paths from every scan: itself,
+# the engine, the rules file, the allowlist and the corpus. Four of those five
+# were inherited from the iOS twin, where they existed because THAT twin's rules
+# named real values. These rules never have. The exclusion is now two paths, and
+# the script, the engine and the rules file are scanned by `guardByteRun` — in
+# the working tree AND in every commit reachable from any ref.
+#
+# Turning a scan on over files that were never scanned before reports what those
+# files have always contained. Every finding below is one of two things, and not
+# one of them is card material:
+#
+#   * an INVENTED worked-example value that lived in a comment in the engine or
+#     the rules file. Those comments have been rewritten to describe the SHAPE
+#     and name the fixture that holds the digits, exactly as the iOS twin's
+#     engine does, so the working tree carries none of them. History does, and
+#     history is not rewritten to tidy a comment. (It WAS rewritten, once, for a
+#     real disclosure: the founding-commit context leak of 2026-09-08. That is
+#     the bar. An invented example in a comment does not come close to it.)
+#
+#   * a corpus or tree FLOOR in tools/no-card-constants.sh, written unquoted.
+#     A bare two- or three-digit threshold is a decimal byte sitting where a
+#     byte value sits, and several consecutive floor assignments reassemble over
+#     the engine's rolling window into a run whose "value" is the thresholds
+#     concatenated. It is not a value at all. The floors are quoted in the tree
+#     now — the honest fix, since an entry naming the reassembled run would have
+#     to be rewritten every time a floor moved — and history holds the unquoted
+#     form.
+#
+# Each entry names an EXACT path and an EXACT value, never a prefix and never a
+# wildcard, which is the property that makes this an allowlist rather than a
+# hole. The eleven-commit incident in which the engine and the rules file each
+# carried a REAL certificate path in a worked example is precisely why
+# guardByteRun was worth turning on over history rather than over the tree only.
+
+guardByteRun|tools/card-constants.rules|AB01C0DE|An invented four-byte example in this file's own header comment, illustrating the shape a `run` rule matches. Removed from the tree; the header now names the fixture that holds the digits. No card uses it and nothing in this repository refers to it.
+guardByteRun|tools/card-constants.rules|9AFA|The two hex characters a two-character hex CHARACTER CLASS reassembles into, quoted in the comment explaining why the shared JSON Schema is out of scope. A regular expression is not data; the comment now says so without spelling the run out.
+guardByteRun|tools/lib/scan.pl|AB01C0DE|The invented four-byte worked example in the engine's own comments. Same value as the rules file's, deliberately, so prose and fixtures agreed. Removed from the tree in favour of naming the fixture.
+guardByteRun|tools/lib/scan.pl|AB011000|The same invented example with a numeric-underscore spelling beside it, reassembled across the normalisation comment. Not a distinct value; an artefact of two examples on adjacent lines.
+guardByteRun|tools/lib/scan.pl|AB01C0DEAB01C0DE|The same invented example appearing twice within the engine's rolling window, in the pass-2 documentation. One value, counted as a run because it is written twice.
+guardByteRun|tools/lib/scan.pl|AB01C0DEAB01C0DEAB01C0DE|The same invented example three times in one comment block, for the quoted, spaced and dashed spellings. One value, three spellings.
+guardByteRun|tools/lib/scan.pl|AB01C0DEAB01C0DEAB01C0DEEADEDECADEFACADE|The three spellings above joined by the rolling window to the English words in the sentence beneath them, which are built from the letters a-f. This entry is the clearest possible illustration of why the pass needed the delimiter and looks-like-data requirements at all.
+guardByteRun|tools/lib/scan.pl|AB01C0DEAB01C0DEABCDEF|The same invented example twice, joined to an all-letter hex word used as the counter-example for the looks-like-data requirement.
+guardByteRun|tools/lib/scan.pl|AB01C0DEC0DE|The invented example joined to the trailing half of itself where a comment quoted a partial run. Not a second value.
+guardByteRun|tools/lib/scan.pl|C0DE|The trailing two bytes of the invented example, quoted alone in a comment about where a run must end.
+guardByteRun|tools/lib/scan.pl|EADE|The hex letters inside an ordinary English word, quoted in the comment recording that the bare-hex pass fired on the language itself. The word is the finding; the comment now names the fixture instead of repeating it.
+guardByteRun|tools/lib/scan.pl|EADEDECADEFACADE|Three ordinary English words built from the letters a-f, run together by the rolling window in that same comment. English, not data.
+guardByteRun|tools/lib/scan.pl|ABCDEF|An all-letter hex sequence used as the counter-example for the looks-like-data requirement: it carries no digit, no separator and no quote, so the engine does NOT report it in source. It was reported here only because this comment sits in a file the guard rule scans.
+guardByteRun|tools/lib/scan.pl|6F5E|Two invented status-word bytes in the comment explaining the loose pass, which catches a constant split across named arguments. An invented example; the comment now points at the fixture.
+guardByteRun|tools/lib/scan.pl|0000FFFF|An all-zero run and an all-ones run, quoted in the comment declaring that a run of one repeated byte is not treated as a constant. Bit masks and padding, named as the deliberate hole they are.
+guardByteRun|tools/no-card-constants.sh|1E0C0E0B14|Five consecutive corpus and tree FLOORS, written unquoted, reassembled by the engine's rolling window into a single run. Thresholds, not a value. Quoted in the tree now.
+guardByteRun|tools/no-card-constants.sh|1E0C0E0B|The first four of those same floors. Same artefact, shorter window.
+guardByteRun|tools/no-card-constants.sh|1E0C0E|The first three of those same floors. Same artefact.
+guardByteRun|tools/no-card-constants.sh|0C0E0B14|The last four of those same floors. Same artefact.
+guardByteRun|tools/no-card-constants.sh|0E0B14|The last three of those same floors. Same artefact.
+guardByteRun|tools/lib/scan.pl|DECADE|An ordinary English word, built entirely from the letters a-f, in the comment recording that the bare-hex pass fired on the language itself. Not a value; a word.
+guardByteRun|tools/lib/scan.pl|FACADE|An ordinary English word, as above. Both appear in that comment for the same reason: they are what the pass mistook for data before the delimiter and looks-like-data requirements were added.
+guardByteRun|tools/lib/scan.pl|EADEDECADEFACADEEADE|Those words and the hex letters of a third run together by the engine's rolling window across one comment paragraph. English, joined by a window that cannot tell prose from a byte array — which is the observation the paragraph is about.
+guardByteRun|tools/lib/scan.pl|EADEAB01C0DEAB01C0DE|The hex letters of an English word joined by the window to the invented four-byte example quoted two lines below it. One word and one invented value, adjacent.
+guardByteRun|tools/lib/scan.pl|AB01C0|The leading three bytes of the invented four-byte example, taken where the window opened mid-run. Not a distinct value.

@@ -16,14 +16,20 @@
 # months. The engine normalises FIRST and then matches, so a new wrapper syntax
 # is one line in normalise() rather than a new regex per rule.
 #
-# EVERY WORKED EXAMPLE IN THIS FILE IS AN INVENTED VALUE, AND THE INVENTION IS
-# NOT COSMETIC. AB01C0DE / 171, 1, 192, 222 is the same four-byte shape the
-# fixture corpus uses, and it demonstrates the point exactly as well as a real
-# certificate path would. An earlier revision inherited the REAL one from the
-# iOS twin, in a COMMENT — the subtler form of the trap this whole gate exists
-# to close: the worked example that makes a guard's documentation clear is
-# itself the forbidden value. Do not "improve" these digits back to something
-# realistic.
+# NO WORKED EXAMPLE IN THIS FILE QUOTES A VALUE, AND THE OMISSION IS NOT
+# COSMETIC. It used to quote invented ones, which was already the second
+# position: an earlier revision inherited a REAL certificate path from the iOS
+# twin, in a COMMENT, and shipped it for eleven commits. That is the subtler
+# form of the trap this gate exists to close — the worked example that makes a
+# guard's documentation clear is itself the forbidden value, and no scan could
+# see it, because this file excluded itself.
+#
+# THIS FILE IS NOW SCANNED, by the `guardByteRun` rule in
+# tools/card-constants.rules, in the tree and in every commit. So the examples
+# describe the SHAPE and NAME THE FIXTURE that holds it, exactly as the iOS
+# twin's engine does. tools/scanner-tests/ is where the digits live; it is the
+# one place they can, because its fixtures exist in order to BE constants the
+# engine must find. Do not "improve" a fixture's value into this file.
 #
 # TWO RULE KINDS ARE NEW HERE, AND THEY ARE THE REASON THIS REPOSITORY CAN
 # CARRY A GUARD WITHOUT CARRYING THE THING IT GUARDS AGAINST:
@@ -127,7 +133,7 @@ sub normalise {
     $t =~ s/\.to(?:Byte|UByte|Short|UShort|Int|UInt)\(\)//g;
     $t =~ s/\b(0x[0-9A-Fa-f]+|\d+)[uU][lL]?\b/$1/g;
     $t =~ s/\bubyte\b//gi;
-    # Swift/Kotlin numeric underscores: 0xAB_01, 1_000.
+    # Swift/Kotlin numeric underscores inside a hex or decimal numeral.
     $t =~ s/(\d|[A-Fa-f])_(?=[0-9A-Fa-f])/$1/g;
     return $t;
 }
@@ -145,6 +151,17 @@ sub denoise {
     $t =~ s{\b\d+(?:\.\d+){1,}\b}{ }g;               # versions and dotted OIDs
     $t =~ s{\b(?:ISO|IEC|TR|RFC|BSI|ICAO|NIST|FIPS|SP|API|SDK)[\s\-/]*\d[\d\-.]*}{ }gi;
     $t =~ s{\b[0-9a-f]{7,40}\b}{ }g;                 # git object names
+    # A REGULAR EXPRESSION CHARACTER CLASS IS NOT DATA. Ported from the iOS
+    # twin, where the shared JSON Schema carries eleven of them. It matters
+    # here for a second reason: THIS ENGINE IS ITSELF SCANNED now, by the
+    # guardByteRun rule, and it is written in a language made of character
+    # classes. Only classes built out of single-character RANGES are removed,
+    # so a bracketed byte array and a quoted hex string — which are data — are
+    # untouched, and so is dashed hex, whose groups are two characters wide on
+    # each side of the dash.
+    # tools/scanner-tests/pass/testRun__regex-character-class.txt pins the
+    # class; the dashed-hex fire fixture pins the rest.
+    $t =~ s{\[\^?(?:[0-9A-Za-z]-[0-9A-Za-z])+[0-9A-Za-z?_\\.\$^-]*\]}{ }g;
     return $t;
 }
 
@@ -203,32 +220,38 @@ sub token_value {
     return undef;
 }
 
-# Pass 2 — bare hexadecimal: "AB01C0DE", AB 01 C0 DE, AB-01-C0-DE.
+# Pass 2 — bare hexadecimal: a quoted run, a space-separated run, a
+# dash-separated run. The spellings are pinned by
+# tools/scanner-tests/fire/testFileIds__quoted-hex.txt,
+# __hex-array-spaced.txt and __dashed-hex.txt rather than written out here.
 #
-# THIS PASS FIRED ON THE ENGLISH LANGUAGE AND THE CORPUS CAUGHT IT.
-# `header` contains `eade`. So do `decade`, `facade`, `deadbeef` and every
-# other word built from the letters a-f. Under the iOS twin's DENYLIST that is
-# harmless — a random word does not equal a specific forbidden value — but this
-# repository's `run` rule forbids the SHAPE, and a shape matches words. The
-# first run of the corpus reported tools/scanner-tests/pass/testRun__allowlisted.txt
-# as a card constant `EADE`, out of the word `header`, in a fixture whose whole
-# job was to stay silent.
+# THIS PASS FIRED ON THE ENGLISH LANGUAGE AND THE CORPUS CAUGHT IT. Ordinary
+# words are built from the letters a-f far more often than anyone expects, and
+# the commonest word in this codebase is one of them. Under a DENYLIST that is
+# harmless — a random word does not equal a specific forbidden value — but a
+# `run` rule forbids the SHAPE, and a shape matches words. The first run of the
+# corpus reported a fixture whose whole job was to stay silent as a card
+# constant, out of a word in its own prose.
+# tools/scanner-tests/pass/testRun__hex-letter-words.txt names the offenders;
+# they are not repeated here, because this file is scanned.
 #
 # Two requirements answer it, and both are pinned by fixtures:
 #   1. the run must be DELIMITED — not sitting inside a longer identifier or
-#      word. `header` fails this; `"AB01C0DE"` and `AB 01 C0 DE` pass it.
+#      word. A word with hex letters in it fails this; a quoted or
+#      separator-grouped run passes it.
 #   2. the run must LOOK LIKE DATA — it must carry a digit, or a separator
-#      between its byte groups, or a quote against it. `deadbeef` and `ABCDEF`
-#      carry none of the three and are not findings; every real spelling of a
+#      between its byte groups, or a quote against it. An all-letter word
+#      carries none of the three and is not a finding; every real spelling of a
 #      constant carries at least one.
 sub runs_bare_hex {
     my ($t) = @_;
     my @out;
-    # A long 0x-prefixed literal (0xAB01C0DE) is data, but the `x` in front of
-    # it would fail the delimiter test below. Space-delimit it first.
+    # A long 0x-prefixed literal is data, but the `x` in front of it would fail
+    # the delimiter test below. Space-delimit it first.
     $t =~ s/\b0[xX]([0-9A-Fa-f]{3,})\b/ $1 /g;
     # The run must END on a hex group, not on a trailing separator: consuming
-    # the space after `... C0 DE from` would make the delimiter test see `f`.
+    # the space that follows the last group would make the delimiter test look
+    # at the first letter of the next word instead.
     while ($t =~ /((?:[0-9A-Fa-f]{2}[\s,\-_:]*)+[0-9A-Fa-f]{2})/g) {
         my ($raw, $start, $end) = ($1, $-[0], $+[0]);
         my $before = $start > 0 ? substr($t, $start - 1, 1) : "";
@@ -249,9 +272,10 @@ sub runs_bare_hex {
 }
 
 # Loose pass — every prefixed byte on the line in order, ignoring what sits
-# between them. Catches a constant spread across named arguments, such as
-# StatusWord(sw1: 0x6F, sw2: 0x5E), where the gap carries a label and so
-# breaks the strict run above.
+# between them. Catches a constant spread across named arguments — a status
+# word written as two separately labelled bytes, for instance — where the gap
+# carries a label and so breaks the strict run above. The spelling is pinned by
+# tools/scanner-tests/fire/testSwOverride__split-status-word.txt.
 sub loose_prefixed {
     my ($t) = @_;
     my @out;
@@ -295,7 +319,9 @@ sub loose_decimal {
     return join("", @out);
 }
 
-# Pass 3 — decimal lists: [171, 1, 192, 222] and 171, 1, 192, 222.
+# Pass 3 — decimal lists, bracketed or bare. The spellings are pinned by
+# tools/scanner-tests/fire/testFileIds__decimal-list.txt and
+# __decimal-bare-commas.txt.
 # Requires at least two comma-separated numerals, so prose and loop bounds do
 # not produce runs. This is the pass whose absence let the wound through.
 sub runs_decimal {
@@ -432,8 +458,9 @@ while (my $record = <STDIN>) {
         push @candidates, @b, $wb      if $rule->{passes}{barehex};
         for my $run (@candidates) {
             next unless defined $run && length($run) >= $need;
-            # A RUN OF ONE REPEATED BYTE IS NOT A CONSTANT — 0000, FFFF,
-            # FFFFFFFF. In real source those are bit masks, padding, cleared
+            # A RUN OF ONE REPEATED BYTE IS NOT A CONSTANT — an all-zero or
+            # all-ones run of any length. In real source those are bit masks,
+            # padding, cleared
             # buffers and zero-filled test arguments, and they arrive by the
             # dozen. THIS IS A DELIBERATE HOLE, STATED RATHER THAN HIDDEN: a
             # card whose file identifier is a single repeated byte would not be

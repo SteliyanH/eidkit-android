@@ -83,14 +83,17 @@ run  unexplainedByteRun  2  prefixed,barehex  ^eidkit-(core|android)/src/.*\.(kt
 # Three bytes for the DECIMAL passes, not two. A bare decimal pair in real
 # source is overwhelmingly two small integers; three or more adjacent byte-
 # valued numerals is data. The iOS wound — a four-byte certificate path written
-# as UInt8(171), UInt8(1), UInt8(192), UInt8(222) — is caught at three.
+# as a list of UInt8(n) wrappers — is caught at three. The spelling is pinned by
+# tools/scanner-tests/fire/testFileIds__decimal-list.txt; the digits are not
+# repeated here, because this file is scanned.
 run  unexplainedByteRun  3  decimal  ^eidkit-(core|android)/src/.*\.(kt|kts|java|json|pro|xml)$
 
 # SCHEMA IS DELIBERATELY OUT OF SCOPE, AND IT HAS ITS OWN, STRICTER CONTROL.
 # Schema/card-profile.schema.json is a SHARED ARTEFACT, byte-identical to the
 # copy in eidkit-ios, and it is a JSON Schema — which is to say it is mostly
-# regular expressions. `^[0-9A-Fa-f]{2}$` reads as the byte run 9A-FA to any
-# hex scanner, and there are eleven of them. Scanning it produced eleven
+# regular expressions. A two-character hex class reads as a byte run to any hex
+# scanner — assembled out of its own range separators — and there are eleven of
+# them. Scanning it produced eleven
 # findings, none of them a constant, which is precisely how a gate becomes
 # something people route around.
 #
@@ -111,6 +114,25 @@ run  unexplainedByteRun  3  decimal  ^eidkit-(core|android)/src/.*\.(kt|kts|java
 # SHA-256 against the iOS copy. A vector that changed on one platform only fails
 # that pin, which is the entire reason for holding the two byte-identical.
 
+
+# ── The guard's own moving parts ──────────────────────────────────────────
+# EVERY ORIGIN, AND THIS RULE IS WHAT PAID FOR CUTTING THE EXCLUSIONS FROM FIVE
+# PATHS TO TWO. The file you are reading is in scope. So is tools/lib/scan.pl,
+# and so is tools/no-card-constants.sh. If a future rules file goes back to
+# naming values — or if a worked example in a comment is "improved" back to a
+# real one, which is exactly what happened here for eleven commits — this rule
+# reports it, in the working tree and in every commit that ever carried it.
+#
+# Two paths under tools/ still reach no rule at all, and they are excluded by
+# tools/no-card-constants.sh rather than here, because they are excluded from
+# EVERY rule and not merely from this one: the fixture corpus, whose fixtures
+# ARE constants the engine is required to find, and the allowlist, which must
+# name every value it exempts. Both are still read by a private denylist
+# supplied through EIDKIT_EXTRA_RULES. The reasoning is written out in full on
+# EXCLUDED_RE in that script, it is the only exclusion in this gate, and it is
+# printed on every run.
+run  guardByteRun  2  prefixed,barehex  ^tools/
+run  guardByteRun  3  decimal           ^tools/
 
 # ── Unexplained byte literals in prose and in commit messages ─────────────
 # `git rm` removes nothing from a published history and a commit message is as

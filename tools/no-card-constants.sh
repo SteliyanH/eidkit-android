@@ -20,6 +20,13 @@
 #   tools/scanner-tests/          two corpora the gate is checked against on
 #                                 every run, before it is trusted with the repo
 #
+# THE SCRIPT, THE ENGINE AND THE RULES FILE ARE ALL IN SCOPE OF THIS SCAN. They
+# used to be excluded from it, along with the allowlist and the corpus — five
+# paths, inherited from the iOS twin, where four of the five existed only
+# because that twin's rules NAMED the values. These rules never have. Two
+# exclusions remain, each justified where EXCLUDED_RE is declared, each PRINTED
+# on every run, and neither hidden from a private denylist.
+#
 # THE SELF-TEST IS NOT OPTIONAL, AND THERE ARE TWO OF THEM.
 #
 #   1. rules.test + fire/ + pass/           proves the matching ENGINE works, in
@@ -87,16 +94,83 @@ TESTS="tools/scanner-tests"
 # a corpus that is EMPTY makes the self-test pass by checking nothing, which is
 # the failure this whole file is written against. Raise these when you add
 # fixtures.
-ENGINE_FIRE_FLOOR=30
-ENGINE_PASS_FLOOR=12
-LIVE_FIRE_FLOOR=14
-LIVE_PASS_FLOOR=11
+# THE VALUES ARE QUOTED ON PURPOSE. Unquoted, a bare two- or three-digit floor
+# is a decimal byte sitting where a byte value sits, and several in a row
+# reassemble over the engine's rolling window into a byte run that this script's
+# own guardByteRun rule now reports. Quoting them is the honest fix; an
+# allowlist entry naming the reassembled value would have to be rewritten every
+# time a floor moved.
+ENGINE_FIRE_FLOOR="30"
+ENGINE_PASS_FLOOR="13"
+LIVE_FIRE_FLOOR="16"
+LIVE_PASS_FLOOR="12"
 # The tree cannot plausibly be smaller than this and still be this repository.
-TREE_FILE_FLOOR=20
+#
+# SET CLOSE TO THE MEASURED TREE, AND RAISE IT WITH THE TREE. It was 20 against
+# a tree the scanner measured in the hundreds — a floor most of the repository
+# could vanish underneath while the gate printed "clean" — and the record floor
+# that caught `git ls-files -z` being read into a bash variable, on this gate's
+# very first run, is the reason a floor exists at all. A loose floor is not a
+# lenient floor, it is an ABSENT one: the failure it is written against is a
+# listing that stops producing paths, and that failure does not stop at whatever
+# number somebody once felt safe about. It is now within about fifteen per cent
+# of measured. NOTE THAT THE COUNT COVERS THE WHOLE LISTING, INCLUDING THE
+# RECORDS DROPPED LATER BY EXCLUDED_RE — the exclusion moved downstream so a
+# private denylist could still read them, which raised this number without a
+# single new file appearing. The scanner prints the count on every run, so
+# re-measuring is free.
+TREE_FILE_FLOOR="163"
 
-# These carry the forbidden values or the matching logic by construction and
-# are excluded everywhere, in the tree and in the history.
-EXCLUDED_RE='^(tools/no-card-constants\.sh|tools/card-constants\.rules|tools/lib/scan\.pl|tools/constants-allowlist\.txt|tools/scanner-tests/.*)$'
+# ── THE EXCLUSIONS: TWO PATHS, EACH JUSTIFIED ON ITS OWN ───────────────────
+#
+# IT USED TO BE FIVE, AND FIVE IS THE SHAPE OF THIS PROJECT'S ONLY REAL LEAK.
+# This script, the engine, the rules file, the allowlist and the corpus were all
+# invisible to every scan. On the iOS twin four of those five existed only
+# because the rules file NAMED the forbidden values — a scanner cannot report
+# its own denylist — and so the complete card specification sat in the one file
+# no gate could see, was committed, and was published, while six green gates
+# reported clean. THESE RULES HAVE NEVER NAMED A VALUE, so four of the five
+# exclusions here were never earned; they were inherited from the twin along
+# with the comments. This repository nevertheless shipped eleven commits in
+# which the engine, this script and the rules file each carried a real
+# certificate path in a WORKED EXAMPLE, and nothing could have reported that
+# either, for exactly this reason.
+#
+# The script, the engine and the rules file are all scanned now, in the tree and
+# in every commit, by the `guardByteRun` rule in tools/card-constants.rules,
+# written for that purpose. Plant a denylist line back into any of them and the
+# gate names it. Two remain:
+#
+#   1. tools/scanner-tests/
+#      THE FIXTURE CORPUS. Every fixture in it exists in order to BE a constant
+#      the engine is required to find. A corpus that did not carry them would
+#      prove nothing, and scanning it would mean the gate reports its own
+#      passing test suite on every run. Every value in it is invented.
+#
+#   2. tools/constants-allowlist.txt
+#      THE ALLOWLIST ITSELF. An entry must NAME the value it exempts, so the
+#      file carries every exempted value by construction; and a key-reference
+#      entry must NAME that rule, so it also carries the words the context rules
+#      match on. Every rule it can trip, it trips structurally, for every entry,
+#      forever. Self-entries do not converge — the reported value is the whole
+#      byte set of the line, so exempting an entry changes the line and
+#      therefore the value.
+#
+# WHAT LIMITS THE DAMAGE, AND IT IS THE PART THAT MATTERS:
+#   * two paths, not five, and both short enough to read in full;
+#   * the exclusion is PRINTED on every run with the number of paths it removed,
+#     so it can never again be silent;
+#   * A PRIVATE DENYLIST SUPPLIED THROUGH EIDKIT_EXTRA_RULES IS RUN OVER THE
+#     EXCLUDED RECORDS TOO. Neither path is hidden from it. It used to be
+#     concatenated onto this repository's rules and run over the ALREADY
+#     FILTERED stream, so a private denylist could not reach the two files a
+#     real value would most plausibly be smuggled into — and only a denylist
+#     could ever have recognised one there in the first place. It is now kept
+#     separate and run over everything.
+#
+# Set this to the empty string to scan both anyway; the script handles that
+# correctly and the only cost is the structural noise described above.
+EXCLUDED_RE='^tools/(scanner-tests/|constants-allowlist\.txt$)'
 
 MODE="all"
 SCAN_REFLOG=0
@@ -119,20 +193,22 @@ for f in "$SCANNER" "$RULES" "$ALLOWLIST"; do
 done
 [[ -d "$TESTS" ]] || fatal "missing corpus directory $TESTS"
 
-# The effective rules file: this repository's, plus an optional private
-# denylist. Concatenated into a temporary file so the engine sees one input and
-# so a broken EIDKIT_EXTRA_RULES cannot be mistaken for "no extra rules".
-EFFECTIVE_RULES="$(mktemp -t eidkit-rules.XXXXXX)" || fatal "cannot create a temporary file"
-trap 'rm -f "$EFFECTIVE_RULES"' EXIT
-cat "$RULES" > "$EFFECTIVE_RULES" || fatal "cannot read $RULES"
+# The private denylist, if one was supplied. IT IS KEPT SEPARATE from this
+# repository's rules rather than concatenated onto them, because it is run over
+# a different — larger — set of records: everything, with no exclusion at all.
+# Concatenating them, as this script used to, meant the private rules inherited
+# this repository's exclusions and could not see the fixture corpus or the
+# allowlist. A broken EIDKIT_EXTRA_RULES is still a hard failure and never
+# "no extra rules".
+EXTRA_RULES=""
 if [[ -n "${EIDKIT_EXTRA_RULES:-}" ]]; then
     [[ -r "$EIDKIT_EXTRA_RULES" ]] || fatal "EIDKIT_EXTRA_RULES is set to '$EIDKIT_EXTRA_RULES', which cannot be read. Refusing to scan without it."
-    printf '\n' >> "$EFFECTIVE_RULES"
-    cat "$EIDKIT_EXTRA_RULES" >> "$EFFECTIVE_RULES" || fatal "cannot read $EIDKIT_EXTRA_RULES"
-    echo "no-card-constants: additional rules from $EIDKIT_EXTRA_RULES"
+    EXTRA_RULES="$EIDKIT_EXTRA_RULES"
+    echo "no-card-constants: additional rules from $EXTRA_RULES, applied to every record without exception"
 fi
 
-scan() { perl "$SCANNER" "$EFFECTIVE_RULES" "$ALLOWLIST"; }
+scan()       { perl "$SCANNER" "$RULES" "$ALLOWLIST"; }
+scan_extra() { perl "$SCANNER" "$EXTRA_RULES" "$ALLOWLIST"; }
 
 # ---------------------------------------------------------------------------
 # Corpus driver. Feeds one fixture through the engine under a chosen path and
@@ -149,6 +225,7 @@ scope_path() {
         src)   echo "eidkit-core/src/main/kotlin/Fixture.kt" ;;
         msg)   echo "COMMIT_MSG" ;;
         doc)   echo "docs/Fixture.md" ;;
+        guard) echo "tools/fixture.rules" ;;
         other) echo "build.gradle.kts" ;;
         *)     echo "" ;;
     esac
@@ -263,8 +340,10 @@ emit_tree() {
     git ls-files -z > "$listing" || { rm -f "$listing"; fatal "git ls-files failed; refusing to report a clean tree"; }
     git ls-files -z --others --exclude-standard >> "$listing" || { rm -f "$listing"; fatal "git ls-files --others failed; refusing to report a clean tree"; }
     local path
+    # NOT FILTERED HERE. The exclusion is applied downstream, in drop_excluded,
+    # so that a private denylist can still be run over the records this
+    # repository's own rules do not see.
     while IFS= read -r -d "" path; do
-        [[ "$path" =~ $EXCLUDED_RE ]] && continue
         [[ -r "$path" ]] || fatal "$path is tracked but unreadable; refusing to skip it"
         if ! file --mime "$path" 2>/dev/null | grep -q 'charset=binary'; then
             awk -v p="$path" '{ printf "tree\t%s\t%d\t%s\n", p, NR, $0 }' "$path" || fatal "cannot read $path"
@@ -306,8 +385,61 @@ emit_commit_messages() {
            }'
 }
 
+# Removes the excluded paths from a record stream, and SAYS SO. An exclusion
+# applied silently is the exclusion that let a guard publish what it guarded
+# against.
 drop_excluded() {
-    awk -F'\t' -v re="$EXCLUDED_RE" '$2 !~ re'
+    local label="$1"
+    if [[ -z "$EXCLUDED_RE" ]]; then
+        cat
+        return
+    fi
+    local kept dropped
+    kept="$(mktemp -t eidkit-kept.XXXXXX)" || fatal "cannot create a temporary file"
+    dropped="$(mktemp -t eidkit-dropped.XXXXXX)" || fatal "cannot create a temporary file"
+    awk -F'\t' -v re="$EXCLUDED_RE" -v k="$kept" -v d="$dropped" \
+        '{ if ($2 ~ re) print $2 > d; else print > k }'
+    local n
+    n=$(sort -u "$dropped" | wc -l | tr -d ' ')
+    if [[ "$n" -gt 0 ]]; then
+        echo "no-card-constants: EXCLUDED from the $label scan: $n path(s) matching $EXCLUDED_RE" >&2
+        echo "no-card-constants: those are the fixture corpus and the allowlist. See the comment on EXCLUDED_RE for why each one, and for what still reads them." >&2
+    fi
+    cat "$kept"
+    rm -f "$kept" "$dropped"
+}
+
+# Runs this repository's rules over the non-excluded records, and any private
+# denylist over ALL of them.
+scan_both() {
+    local all="$1" label="$2" rc
+    local kept
+    kept="$(mktemp -t eidkit-kept.XXXXXX)" || fatal "cannot create a temporary file"
+    drop_excluded "$label" < "$all" > "$kept"
+    local n
+    n="$(wc -l < "$kept" | tr -d ' ')"
+    if [[ "$n" -lt 1 ]]; then
+        rm -f "$kept"
+        fatal "the $label scan produced no records after exclusion. Refusing to report clean."
+    fi
+    SCAN_RECORD_FLOOR="$n" scan < "$kept"
+    rc=$?
+    rm -f "$kept"
+    case $rc in
+        0) ;;
+        1) STATUS=1 ;;
+        *) fatal "the engine failed its own record floor on the $label" ;;
+    esac
+    if [[ -n "$EXTRA_RULES" ]]; then
+        n="$(wc -l < "$all" | tr -d ' ')"
+        SCAN_RECORD_FLOOR="$n" scan_extra < "$all"
+        rc=$?
+        case $rc in
+            0) ;;
+            1) STATUS=1 ;;
+            *) fatal "the private denylist failed its own record floor on the $label" ;;
+        esac
+    fi
 }
 
 # ---------------------------------------------------------------------------
@@ -331,12 +463,7 @@ if [[ "$MODE" == "tree" || "$MODE" == "all" ]]; then
         fatal "scanned only $FILES_SCANNED tracked text files, floor is $TREE_FILE_FLOOR. A scan that read almost nothing is not a clean scan."
     fi
     echo "no-card-constants: $FILES_SCANNED files, $LINES_SCANNED lines"
-    SCAN_RECORD_FLOOR="$LINES_SCANNED" scan < "$RECORDS"
-    case $? in
-        0) ;;
-        1) STATUS=1 ;;
-        *) rm -f "$COUNTFILE" "$RECORDS"; fatal "the engine failed its own record floor on the working tree" ;;
-    esac
+    scan_both "$RECORDS" "working tree"
     rm -f "$COUNTFILE" "$RECORDS"
 fi
 
@@ -344,26 +471,22 @@ if [[ "$MODE" == "history" || "$MODE" == "all" ]]; then
     if git rev-parse --verify --quiet HEAD >/dev/null 2>&1; then
         echo "no-card-constants: scanning history of all refs"
         RECORDS="$(mktemp -t eidkit-history.XXXXXX)" || fatal "cannot create a temporary file"
-        { emit_history "--all"; emit_commit_messages "--all"; } | drop_excluded > "$RECORDS" || exit 2
+        { emit_history "--all"; emit_commit_messages "--all"; } > "$RECORDS" || exit 2
         LINES_SCANNED="$(wc -l < "$RECORDS" | tr -d ' ')"
         if [[ "$LINES_SCANNED" -lt 1 ]]; then
             rm -f "$RECORDS"
             fatal "HEAD exists but the history scan produced no records. Refusing to report clean."
         fi
         echo "no-card-constants: $LINES_SCANNED history lines"
-        SCAN_RECORD_FLOOR="$LINES_SCANNED" scan < "$RECORDS"
-        case $? in
-            0) ;;
-            1) STATUS=1 ;;
-            *) rm -f "$RECORDS"; fatal "the engine failed its own record floor on the history" ;;
-        esac
+        scan_both "$RECORDS" "history"
         rm -f "$RECORDS"
 
         if [[ $SCAN_REFLOG -eq 1 ]]; then
             echo "no-card-constants: scanning unreachable objects named by the reflog"
-            if ! { emit_history "--all --reflog"; emit_commit_messages "--all --reflog"; } | drop_excluded | scan; then
-                STATUS=1
-            fi
+            REFRECORDS="$(mktemp -t eidkit-reflog.XXXXXX)" || fatal "cannot create a temporary file"
+            { emit_history "--all --reflog"; emit_commit_messages "--all --reflog"; } > "$REFRECORDS" || exit 2
+            scan_both "$REFRECORDS" "reflog"
+            rm -f "$REFRECORDS"
         fi
     else
         # An unborn HEAD is the one legitimate empty history: a repository with
