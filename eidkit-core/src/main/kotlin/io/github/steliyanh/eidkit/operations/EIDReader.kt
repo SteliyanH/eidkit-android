@@ -279,7 +279,7 @@ public class EIDReader(public val profile: CardProfile, private val connection: 
         // taken and the card is never reached. `StepInterpreter` repeats the
         // check for an interpreter driven directly; the two answer to different
         // owners and neither is redundant.
-        if (beforeWriting != null && operation.steps.none { it.kind.writesToCard }) {
+        if (beforeWriting != null && operation.steps.none { it.kind.mayMutateCard }) {
             throw ProfileError.NoWriteStepToGuard(operationNamed)
         }
 

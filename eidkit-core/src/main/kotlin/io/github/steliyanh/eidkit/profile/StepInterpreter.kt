@@ -132,9 +132,24 @@ public fun interface NativeOperation {
  * silently hide everything else the card returned. Nothing is lost: the
  * certificate is in there under a name the contract fixes.
  *
+ * ## WHERE IT FIRES, AND WHY THAT IS NOT ONLY "BEFORE A WRITE"
+ *
+ * Before the first step whose [ProfileStepKind.mayMutateCard] is true — a known
+ * write, OR a step whose effect on retained card state the PROFILE decides and
+ * this library therefore cannot promise anything about ([ProfileStepKind] and
+ * [CardMutation] say which is which and why). It used to be "the first step that
+ * writes", where "writes" was a `Boolean` with no spelling for "I cannot know",
+ * so a step the library could not decide was silently treated as inert.
+ *
+ * NOTHING MOVED FOR THE OPERATIONS THAT ALREADY HAD A BARRIER. `changePin` and
+ * `unblockCard` reach `changeReferenceData` through steps that are all decidably
+ * inert, so the check fires exactly where it always did. What changed is that an
+ * operation whose only questionable step is one the profile parameterises now
+ * gets a barrier at all, instead of being told there was nothing to guard.
+ *
  * ## WHAT THROWING DOES
  *
- * The step that writes is NEVER DISPATCHED. Not "the write fails" — the command
+ * The step is NEVER DISPATCHED. Not "the write fails" — the command
  * is never encoded and never reaches the transport, so a transport that would
  * have answered one records zero write exchanges. `PreWriteCheckTest` counts
  * them.
@@ -191,10 +206,12 @@ public class StepInterpreter(private val session: CardSession) {
      * every layer above it.
      *
      * A [beforeWriting] CHECK IS RUN ONCE, IMMEDIATELY BEFORE THE FIRST STEP
-     * whose kind [ProfileStepKind.writesToCard]. Throwing from it abandons the
-     * operation with that error, unchanged, and the write step is never
-     * dispatched. Supplying one for an operation that writes nothing is refused
-     * before the first step runs, with [ProfileError.NoWriteStepToGuard]:
+     * whose kind [ProfileStepKind.mayMutateCard]. Throwing from it abandons the
+     * operation with that error, unchanged, and that step is never dispatched.
+     * Supplying one for an operation with no such step is refused before the
+     * first step runs, with [ProfileError.NoWriteStepToGuard] — the acceptance
+     * predicate and the firing predicate are THE SAME ONE, which is what makes
+     * "accepted" mean "will fire":
      * `EIDReader` refuses it earlier still, before it even takes the connection,
      * and the two answer to different owners — this one covers an interpreter
      * driven directly. A check that never fires is the failure mode the whole
@@ -213,7 +230,7 @@ public class StepInterpreter(private val session: CardSession) {
         // true of the profile alone; "you have not established pace:x yet" is a
         // fact about session state and would be the wrong first thing to tell
         // somebody whose call could never have worked whatever the state was.
-        if (beforeWriting != null && operation.steps.none { it.kind.writesToCard }) {
+        if (beforeWriting != null && operation.steps.none { it.kind.mayMutateCard }) {
             throw ProfileError.NoWriteStepToGuard(operationNamed)
         }
         session.requireCredentials(operation.requires, operationNamed)
@@ -221,7 +238,7 @@ public class StepInterpreter(private val session: CardSession) {
 
         var checkHasRun = false
         operation.steps.forEachIndexed { index, step ->
-            if (beforeWriting != null && !checkHasRun && step.kind.writesToCard) {
+            if (beforeWriting != null && !checkHasRun && step.kind.mayMutateCard) {
                 checkHasRun = true
                 // OUTSIDE the `try` below, deliberately. What the caller throws
                 // here is the caller's, not a step failure of ours, so it is

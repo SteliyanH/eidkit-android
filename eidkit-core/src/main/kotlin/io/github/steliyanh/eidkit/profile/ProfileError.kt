@@ -46,8 +46,9 @@ public sealed class ProfileError(message: String) : Exception(message) {
         ProfileError("no native operation is registered as '$name'")
 
     /**
-     * A caller supplied a [PreWriteCheck] for an operation that writes nothing,
-     * so the check could never have run.
+     * A caller supplied a [PreWriteCheck] for an operation in which every step is
+     * one this library can promise leaves the card as it found it, so the check
+     * could never have run.
      *
      * Raised BEFORE the connection is taken. A check that silently never fires
      * is worse than no check at all: the caller believes it aborted the write
@@ -55,7 +56,10 @@ public sealed class ProfileError(message: String) : Exception(message) {
      * that did. Naming the operation is the whole of the diagnosis.
      */
     public class NoWriteStepToGuard(public val operation: String) :
-        ProfileError("operation '$operation' writes nothing, so the supplied pre-write check could never run")
+        ProfileError(
+            "operation '$operation' has no step this library cannot vouch for, " +
+                "so the supplied pre-write check could never run",
+        )
 
     public class UnexpectedStatusWord(
         public val operation: String,
