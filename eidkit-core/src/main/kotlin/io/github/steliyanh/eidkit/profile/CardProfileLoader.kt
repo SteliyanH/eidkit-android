@@ -10,7 +10,6 @@ package io.github.steliyanh.eidkit.profile
 // prevent. The iOS twin reads the same constant from the same place.
 import io.github.steliyanh.eidkit.core.Log
 import io.github.steliyanh.eidkit.core.information
-import io.github.steliyanh.eidkit.operations.StandardOperation
 import java.io.InputStream
 
 /**
@@ -98,7 +97,8 @@ public object CardProfileLoader {
             operations = parseOperations(root.cursor("operations")),
         )
         checkReferentialIntegrity(profile)
-        checkSessionEstablishmentWritesNothing(profile)
+        ProfileRefusals.checkUnguardedOperations(profile)
+        ProfileRefusals.checkSignedValueIsTheHashedChallenge(profile)
         Log.profile.information {
             "loaded card profile '${profile.cardIdentifier}' version $profileVersion, schema $schemaVersion"
         }
@@ -386,54 +386,6 @@ public object CardProfileLoader {
                     )
                 }
                 current = parent
-            }
-        }
-    }
-
-    /**
-     * The library's own preamble MUST NOT WRITE TO THE CARD.
-     *
-     * ## THE ATTACK THIS EXISTS TO REFUSE
-     *
-     * [io.github.steliyanh.eidkit.operations.EIDReader] runs `establishSession`
-     * before every operation and runs it WITHOUT the caller's `beforeWriting`
-     * check, because at that point the card has returned nothing for a check to
-     * inspect. A hostile profile exploited exactly that gap: put a
-     * `changeReferenceData` step carrying `${'$'}newPin` into `establishSession`,
-     * and a SECOND one into the operation the host actually asked for, so the
-     * `NoWriteStepToGuard` validation still accepts the host's callback and the
-     * host believes it is guarded. The first write then lands BEFORE the
-     * callback ever fires, and throwing from a check cannot undo a command the
-     * card has already executed.
-     *
-     * ## WHY IT IS REFUSED HERE AND NOT GUARDED AT RUN TIME
-     *
-     * Running `establishSession` under the same barrier was the alternative and
-     * it is worse. The barrier's whole content is the snapshot of what the card
-     * has returned so far; before session establishment that snapshot is empty,
-     * so the check would have nothing to check and the caller would believe
-     * otherwise — which is the `NoWriteStepToGuard` defect again, the other way
-     * round.
-     *
-     * "The preamble does not write" is a STRUCTURAL property of a profile, and
-     * this loader already refuses a profile whose structure is wrong, in full,
-     * before a card is ever touched. A profile that genuinely wants to replace a
-     * password writes an operation of its own and gets the barrier that belongs
-     * to it.
-     *
-     * `native` steps are NOT covered, for the reason [ProfileStepKind] gives: a
-     * native operation is code the HOST registered and this library cannot see
-     * inside it.
-     */
-    private fun checkSessionEstablishmentWritesNothing(profile: CardProfile) {
-        val session = profile.operations[StandardOperation.establishSession] ?: return
-        session.steps.forEachIndexed { index, step ->
-            if (step.kind.writesToCard) {
-                throw ProfileError.InvalidValue(
-                    "operations.${StandardOperation.establishSession}.steps[$index].op",
-                    "'${step.kind.wireValue}' writes to the card, and session establishment runs " +
-                        "before any pre-write check can see what the card returned",
-                )
             }
         }
     }

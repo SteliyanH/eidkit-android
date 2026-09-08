@@ -22,6 +22,29 @@ public object StandardOperation {
         unblockCard,
         readCertificateChain,
     )
+
+    /**
+     * The operations this library RUNS FOR A CALLER and states do not write.
+     *
+     * `EIDReader` has a convenience method for each of these, and each used to
+     * carry a comment asserting the operation was harmless — "signing mutates
+     * nothing", "Reads only, and hands back what it read. Nothing to guard." A
+     * comment is not a check, and a profile that put a write into either of them
+     * reached the card with no seam a host could touch, because neither method
+     * took one.
+     *
+     * The assertion is now a LOAD-TIME REFUSAL over exactly this list
+     * (`CardProfileLoader`), and both methods now take `beforeWriting` as well,
+     * for the steps whose effect the profile decides and the library will not
+     * guess at. [establishSession] is NOT here: it is the library's own preamble
+     * rather than an operation a caller asks for, it is held to a stricter rule,
+     * and it is named separately at the check.
+     *
+     * [changePin] and [unblockCard] are not here either, and obviously so: they
+     * exist in order to write, they have carried the seam from the start, and
+     * this library never claimed otherwise about them.
+     */
+    public val libraryVouchesNothingIsWritten: List<String> = listOf(signChallenge, readCertificateChain)
 }
 
 /** WIRE FORMAT: the native operations a profile step may name. */
