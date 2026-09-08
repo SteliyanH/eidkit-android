@@ -12,6 +12,8 @@ import io.github.steliyanh.eidkit.operations.StandardOperation
 import io.github.steliyanh.eidkit.profile.CardKeyType
 import io.github.steliyanh.eidkit.profile.CredentialKind
 import io.github.steliyanh.eidkit.profile.FileSelectionMode
+import io.github.steliyanh.eidkit.profile.PreWriteCheck
+import io.github.steliyanh.eidkit.profile.ProfileError
 import io.github.steliyanh.eidkit.profile.ProfileStepKind
 import io.github.steliyanh.eidkit.profile.StatusWordMapping
 import io.github.steliyanh.eidkit.protocols.HashAlgorithm
@@ -198,6 +200,39 @@ class MirroredNamesTest {
             ),
             PACEStep.entries.map { it.name },
         )
+    }
+
+    /**
+     * THE PRE-WRITE SEAM IS MIRRORED, NAME FOR NAME (docs/API-NAMES.md §6.3).
+     *
+     * `PreWriteCheck`, the `beforeWriting` parameter, `ProfileStepKind
+     * .writesToCard` and `ProfileError.NoWriteStepToGuard` are one API on two
+     * platforms. **WHICH STEP KINDS WRITE IS THE LOAD-BEARING PART**: it decides
+     * where a caller's check fires and therefore what "before the write" means,
+     * so a platform that quietly added a second writing kind would move the
+     * barrier on one side only.
+     */
+    @Test
+    fun theWritingStepKindIsTheSameOneOnBothPlatforms() {
+        assertEquals(
+            "exactly one step kind writes, and both platforms must agree which",
+            listOf(ProfileStepKind.changeReferenceData),
+            ProfileStepKind.entries.filter { it.writesToCard },
+        )
+        // `verify` presents a password rather than storing one, and it is the
+        // step that authorises the reads a check inspects. `native` is code the
+        // host registered and the library cannot see inside it. Both are stated
+        // limits, and both are asserted so neither can drift into a write.
+        assertEquals(false, ProfileStepKind.verify.writesToCard)
+        assertEquals(false, ProfileStepKind.native.writesToCard)
+        assertEquals(false, ProfileStepKind.pso.writesToCard)
+    }
+
+    @Test
+    fun thePreWriteSeamCarriesTheMirroredNames() {
+        assertEquals("PreWriteCheck", PreWriteCheck::class.simpleName)
+        assertEquals("NoWriteStepToGuard", ProfileError.NoWriteStepToGuard("changePin")::class.simpleName)
+        assertEquals("changePin", ProfileError.NoWriteStepToGuard("changePin").operation)
     }
 
     @Test

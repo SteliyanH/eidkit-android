@@ -209,7 +209,7 @@ intended actually happens. The error type and its wording are the twin's.
 |---|---|---|
 | `CardError` — all 27 cases | **present** | `openSSL` is `BouncyCastle` here, the one legitimate difference |
 | `TransportError` — all 12 cases | **present** | **Plus one ANDROID-ONLY thirteenth, `ProtocolViolation(reason)`** — see §3.1 below. The twin must NOT mirror it. Pinned by `MirroredNamesTest.transportErrorIsTheTwinsTwelveCasesPlusOneAndroidOnlyCase` |
-| `ProfileError` — all 12 cases | **present** | |
+| `ProfileError` — all 13 cases | **present** | The thirteenth is `NoWriteStepToGuard(operation)`, added on both platforms in one review with the pre-write seam — see §6.3 |
 | `PACEStep` — all 6 cases | **present** | |
 | the typed-throws map | **present, as KDoc `@throws`** | The fifth platform difference, and the only one that cannot be made to disappear |
 | `EIDReader` throws three types, documented as such | **present** | Stated on `EIDReader`, in the contract's own words |
@@ -279,6 +279,8 @@ the wire at run time.
 | `CardProfileLoader.template()` | **present** — resource path pinned by `SharedArtefactParityTest` |
 | `ProfileFile`, `ProfileCredential`, `ProfileKey`, `ProfileKeySlot`, `ProfileOperation`, `ProfileStep` | **present** |
 | `ProfileValue`, `RuntimeValue`, `OperationContext`, `NativeOperation` | **present** |
+| `PreWriteCheck` | **present** — a `fun interface` here, a `typealias` on the twin, which is the same shape each language spells its own way. See §6.3 |
+| `ProfileStepKind.writesToCard` | **present** — true for exactly one kind on both platforms, pinned by `MirroredNamesTest.theWritingStepKindIsTheSameOneOnBothPlatforms` |
 | `ProfileStepKind`, `FileSelectionMode`, `CredentialKind`, `CardKeyType` | **present** — wire values pinned by `MirroredNamesTest` |
 | `StatusWordPattern` | **present** |
 | `StatusWordMapping` | **present** |
@@ -359,6 +361,85 @@ caller sees is identical.
 
 `newPin` on `unblockCard` and `keyType` on `signChallenge` have no defaults. Both
 were hard-coded in a predecessor and both are named in the KDoc as such.
+
+```
+EIDReader(profile, connection, recordTranscripts)
+    signChallenge(challenge, pin, can, keyType): SignedChallenge
+    changePin(oldPin, newPin, can, beforeWriting)
+    unblockCard(puk, newPin, can, beforeWriting)
+    readCertificateChain(pin, can): CertificateChain
+    run(operationNamed, context, beforeWriting)
+```
+
+### §6.3 — `beforeWriting` AND THE `PreWriteCheck` SEAM
+
+**THE GAP IT CLOSES IS A REAL ONE AND IT COST A SECURITY CHECK.** Both
+applications this library is extracted from read the certificate off the card,
+compared an identifier in it against the signed-in user, and refused to change
+the PIN when the two did not match. `changePin` could not express that: it ran a
+whole step list and returned nothing until the list was finished. A host
+migrating here either DROPPED THE CHECK or rebuilt the operation out of `run`.
+
+```kotlin
+public fun interface PreWriteCheck {
+    public suspend fun check(context: OperationContext)
+}
+```
+
+The twin spells it `typealias PreWriteCheck = (OperationContext) async throws -> Void`.
+Same shape, each language's own spelling — the same relationship
+`NativeOperation` already has across the two.
+
+**Where it fires.** Once, inside the same card session, immediately before the
+FIRST step whose kind `writesToCard`. That property is public on both platforms
+and is true for exactly one kind, `changeReferenceData`. `verify` is deliberately
+not a write — it PRESENTS a password rather than storing one and is the step that
+authorises everything after it. `native` is not either, and that is a stated
+limit: it is code the host registered and the library cannot see inside it.
+`establishSession` never carries the check.
+
+**What it is handed, and why it is the context rather than the certificate.** A
+SNAPSHOT of the operation context — every value the steps before the write read
+out of the card, under the names the profile's `into` fields gave them. The
+certificate is `context[ContextKey.certificate]?.bytesValue`. A parameter typed as
+certificate bytes would be right for `changePin` and wrong for the rule: the seam
+is ONE rule applied to `changePin`, `unblockCard` and any profile-defined
+operation that writes, and only the context is common to all three. **This
+platform constructs a fresh `OperationContext` to hand over**, because
+`OperationContext` is a mutable class here and a value on the twin; both
+platforms therefore give the same guarantee, that a check observes and does not
+steer.
+
+**What throwing does.** The write step is NEVER DISPATCHED. Not "the write
+fails": the command is never encoded and never reaches the transport. Both suites
+COUNT the write instruction on a transport that would have answered one and
+assert zero, and assert that a permissive check produces byte-for-byte the same
+exchanges as no check at all.
+
+**The caller's error comes back UNCHANGED**, in the caller's own type. That is
+the third time this project has made the same ruling — `withTransport`'s body and
+`NativeOperation` are already untyped for the reason (§3.1) — so the call sits
+outside the `catch (failure: CardError)` the interpreter wraps each step in.
+`PreWriteCheckTest.theCallersErrorComesBackUnchanged` asserts object IDENTITY.
+
+**`unblockCard` SHARES THE GAP AND SHARES IT MORE ACUTELY**, which is why it
+carries the same parameter. `changePin` at least proves the caller knew the old
+PIN. An unblock proves nothing about whose card is against the reader — the PIN
+is blocked, so no PIN was presented — and it ends with a PIN of the caller's
+choosing stored on it.
+
+**`run` carries it too**, so a profile-defined operation this library has never
+heard of gets the check on the same terms as the ones it has.
+
+**`signChallenge` and `readCertificateChain` do NOT carry it, and not by
+oversight.** Neither mutates the card, and both RETURN the certificate they read.
+
+**A host that does not want it pays nothing**: the parameter defaults to `null`.
+
+Supplying it for an operation whose step list writes nothing is
+`ProfileError.NoWriteStepToGuard`, raised BEFORE the connection is taken, and
+again by `StepInterpreter` before its first step for an interpreter driven
+directly. A check that silently never fires is worse than no check at all.
 
 ### §6.1 — the contract between a profile and the four convenience methods
 

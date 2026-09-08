@@ -81,6 +81,59 @@ public fun interface NativeOperation {
 }
 
 /**
+ * A caller's own check, run inside the card session immediately before the first
+ * step that writes to the card, and allowed to STOP it.
+ *
+ * ## WHY THIS EXISTS
+ *
+ * Both applications this library is extracted from read the certificate off the
+ * card, compared an identifier in it against the signed-in user, and abandoned
+ * the operation when the two did not match. `changePin` could not express that:
+ * it ran a whole step list and handed back nothing until the step list was
+ * finished, so a host had two options — drop the check, or rebuild the whole
+ * operation out of `EIDReader.run`. Neither is acceptable for a check that is
+ * the only thing standing between one person's PIN and another person's card.
+ *
+ * ## WHAT IT IS HANDED
+ *
+ * A SNAPSHOT of the operation context as it stands at that moment: every value
+ * the steps before the write have read out of the card, under the names the
+ * profile's `into` fields gave them. The certificate a profile reads into
+ * `ContextKey.certificate` is `context[ContextKey.certificate]?.bytesValue`.
+ *
+ * It is a COPY. `OperationContext` is a mutable class on this platform and a
+ * value on the twin, so a fresh one is constructed here to give both platforms
+ * the same guarantee: a check observes, it does not steer.
+ *
+ * The context and not the certificate alone, and that is a deliberate choice.
+ * The seam is one rule applied to every operation that writes — `changePin`,
+ * `unblockCard`, and any operation a profile defines that this library has never
+ * heard of — and only the context is common to all of them. A parameter typed as
+ * certificate bytes would be right for one operation, would force the library to
+ * invent an empty value for a profile that reads no certificate, and would
+ * silently hide everything else the card returned. Nothing is lost: the
+ * certificate is in there under a name the contract fixes.
+ *
+ * ## WHAT THROWING DOES
+ *
+ * The step that writes is NEVER DISPATCHED. Not "the write fails" — the command
+ * is never encoded and never reaches the transport, so a transport that would
+ * have answered one records zero write exchanges. `PreWriteCheckTest` counts
+ * them.
+ *
+ * ## DELIBERATELY UNTYPED FAILURE, AND FOR THE THIRD TIME THE SAME REASON
+ *
+ * The error belongs to the CALLER'S domain and comes back UNCHANGED. This
+ * library neither wraps it, nor logs it as one of its own, nor converts it.
+ * `CardConnection.withTransport`'s body and [NativeOperation] are already
+ * documented this way for exactly this reason (docs/API-NAMES.md §3.1); this is
+ * the third member of that set and it is not a new decision.
+ */
+public fun interface PreWriteCheck {
+    public suspend fun check(context: OperationContext)
+}
+
+/**
  * Executes a profile's step lists.
  *
  * THIS IS WHERE `EIDREADER_LIBRARY_ARCHITECTURE.md` §2.4 ROWS 1 AND 4 ARE
@@ -119,17 +172,45 @@ public class StepInterpreter(private val session: CardSession) {
      * caller as itself, which is the property the transport contract requires of
      * every layer above it.
      *
+     * A [beforeWriting] CHECK IS RUN ONCE, IMMEDIATELY BEFORE THE FIRST STEP
+     * whose kind [ProfileStepKind.writesToCard]. Throwing from it abandons the
+     * operation with that error, unchanged, and the write step is never
+     * dispatched. Supplying one for an operation that writes nothing is refused
+     * before the first step runs, with [ProfileError.NoWriteStepToGuard]:
+     * `EIDReader` refuses it earlier still, before it even takes the connection,
+     * and the two answer to different owners — this one covers an interpreter
+     * driven directly. A check that never fires is the failure mode the whole
+     * seam exists to prevent, so the cost of checking twice is one `none`.
+     *
      * @throws ProfileError.UndefinedOperation, .RequiredCapabilityMissing,
-     *   .UnregisteredNativeOperation, .MissingRequiredField, .UnresolvedVariable
+     *   .UnregisteredNativeOperation, .MissingRequiredField, .UnresolvedVariable,
+     *   .NoWriteStepToGuard
      * @throws io.github.steliyanh.eidkit.core.CardError from the card.
      * @throws io.github.steliyanh.eidkit.core.TransportError from the link, UNCHANGED.
      */
-    public suspend fun run(operationNamed: String, context: OperationContext) {
+    public suspend fun run(operationNamed: String, context: OperationContext, beforeWriting: PreWriteCheck? = null) {
         val operation = session.profile.operation(operationNamed)
+        // BEFORE the credential gate, deliberately. A check supplied for an
+        // operation that writes nothing is a mistake in the CALLER'S code and is
+        // true of the profile alone; "you have not established pace:x yet" is a
+        // fact about session state and would be the wrong first thing to tell
+        // somebody whose call could never have worked whatever the state was.
+        if (beforeWriting != null && operation.steps.none { it.kind.writesToCard }) {
+            throw ProfileError.NoWriteStepToGuard(operationNamed)
+        }
         session.requireCredentials(operation.requires, operationNamed)
         Log.profile.debug { "running operation '$operationNamed' — ${operation.steps.size} steps" }
 
+        var checkHasRun = false
         operation.steps.forEachIndexed { index, step ->
+            if (beforeWriting != null && !checkHasRun && step.kind.writesToCard) {
+                checkHasRun = true
+                // OUTSIDE the `try` below, deliberately. What the caller throws
+                // here is the caller's, not a step failure of ours, so it is
+                // neither logged as one nor filtered through a `catch` that
+                // names one of our types.
+                beforeWriting.check(OperationContext(context.keyType, context.values))
+            }
             try {
                 run(step, context)
             } catch (failure: CardError) {

@@ -6,6 +6,7 @@ package io.github.steliyanh.eidkit.operations
 import io.github.steliyanh.eidkit.profile.CardKeyType
 import io.github.steliyanh.eidkit.profile.CardProfile
 import io.github.steliyanh.eidkit.profile.OperationContext
+import io.github.steliyanh.eidkit.profile.PreWriteCheck
 import io.github.steliyanh.eidkit.profile.ProfileError
 import io.github.steliyanh.eidkit.profile.RuntimeValue
 import io.github.steliyanh.eidkit.profile.StepInterpreter
@@ -118,7 +119,10 @@ public class EIDReader(
             ),
         )
         can?.let { context[ContextKey.can] = RuntimeValue.Text(it) }
-        run(StandardOperation.signChallenge, context)
+        // NO PRE-WRITE CHECK, AND NOT BY OVERSIGHT: signing mutates nothing, and
+        // the certificate this operation reads is RETURNED, so a caller inspects
+        // it afterwards with nothing lost.
+        run(StandardOperation.signChallenge, context, beforeWriting = null)
 
         val signature = context[ContextKey.signedChallenge]?.bytesValue
             ?: throw ProfileError.UnresolvedVariable(ContextKey.signedChallenge)
@@ -129,8 +133,35 @@ public class EIDReader(
         )
     }
 
-    /** Changes the card's PIN. */
-    public suspend fun changePin(oldPin: String, newPin: String, can: String? = null) {
+    /**
+     * Changes the card's PIN.
+     *
+     * @param beforeWriting an optional check, run INSIDE the card session,
+     *   immediately before the command that replaces the PIN is sent, and
+     *   allowed to abandon the operation.
+     *
+     *   THIS IS THE ANSWER TO A REAL GAP. Both applications this library is
+     *   extracted from read the certificate off the card, compared an identifier
+     *   in it against the signed-in user, and refused to change the PIN when the
+     *   two did not match. Without this parameter a host migrating here either
+     *   loses that check or rebuilds the whole operation out of [run].
+     *
+     *   It is handed a snapshot of the operation context, so the certificate a
+     *   profile has read by that point is
+     *   `context[ContextKey.certificate]?.bytesValue`. Throwing ABANDONS THE
+     *   OPERATION AND SENDS NO WRITE COMMAND — the step is never dispatched, so
+     *   the card never sees it — and the error reaches the caller unchanged.
+     *
+     *   Supplying it for a profile whose `changePin` writes nothing is
+     *   [ProfileError.NoWriteStepToGuard], raised before the connection is
+     *   taken. Omitting it costs a host nothing.
+     */
+    public suspend fun changePin(
+        oldPin: String,
+        newPin: String,
+        can: String? = null,
+        beforeWriting: PreWriteCheck? = null,
+    ) {
         val context = OperationContext(
             CardKeyType.rsa,
             mapOf(
@@ -139,7 +170,7 @@ public class EIDReader(
             ),
         )
         can?.let { context[ContextKey.can] = RuntimeValue.Text(it) }
-        run(StandardOperation.changePin, context)
+        run(StandardOperation.changePin, context, beforeWriting)
     }
 
     /**
@@ -150,8 +181,15 @@ public class EIDReader(
      *   (`EIDREADER_LIBRARY_ARCHITECTURE.md` §2.4 row 8), so every unblocked card
      *   in the field ended up with the same PIN; the Android predecessor had no
      *   unblock at all.
+     * @param beforeWriting the same seam [changePin] carries, and it is here
+     *   because THIS OPERATION SHARES THE GAP AND SHARES IT MORE ACUTELY.
+     *   `changePin` at least proves the caller knew the old PIN. An unblock
+     *   proves nothing about whose card is against the reader — the PIN is
+     *   blocked, so no PIN was presented — and it ends with a PIN of the
+     *   caller's choosing stored on it. If a host has a reason to check the
+     *   holder before a PIN is written, it has a stronger reason here.
      */
-    public suspend fun unblockCard(puk: String, newPin: String, can: String) {
+    public suspend fun unblockCard(puk: String, newPin: String, can: String, beforeWriting: PreWriteCheck? = null) {
         run(
             StandardOperation.unblockCard,
             OperationContext(
@@ -162,6 +200,7 @@ public class EIDReader(
                     ContextKey.can to RuntimeValue.Text(can),
                 ),
             ),
+            beforeWriting,
         )
     }
 
@@ -169,7 +208,8 @@ public class EIDReader(
     public suspend fun readCertificateChain(pin: String, can: String? = null): CertificateChain {
         val context = OperationContext(CardKeyType.rsa, mapOf(ContextKey.pin to RuntimeValue.Text(pin)))
         can?.let { context[ContextKey.can] = RuntimeValue.Text(it) }
-        run(StandardOperation.readCertificateChain, context)
+        // Reads only, and hands back what it read. Nothing to guard.
+        run(StandardOperation.readCertificateChain, context, beforeWriting = null)
 
         val certificate = context[ContextKey.certificate]?.bytesValue
             ?: throw ProfileError.UnresolvedVariable(ContextKey.certificate)
@@ -204,10 +244,26 @@ public class EIDReader(
      * @throws io.github.steliyanh.eidkit.core.CardError from the card.
      * @throws io.github.steliyanh.eidkit.core.TransportError from the link, UNCHANGED.
      * @throws io.github.steliyanh.eidkit.profile.ProfileError from the profile.
+     * @param beforeWriting the same seam the two writing conveniences carry. It
+     *   is offered here so that a profile-defined operation this library has
+     *   never heard of gets the check on the same terms as the ones it has —
+     *   otherwise the escape hatch a host reaches for would be the one place the
+     *   check is unavailable, which is exactly backwards.
      */
-    public suspend fun run(operationNamed: String, context: OperationContext) {
+    public suspend fun run(operationNamed: String, context: OperationContext, beforeWriting: PreWriteCheck? = null) {
         profile.operation(StandardOperation.establishSession)
-        profile.operation(operationNamed)
+        val operation = profile.operation(operationNamed)
+
+        // AND FAIL HERE TOO IF THE CHECK COULD NEVER RUN. A caller that supplies
+        // a pre-write check for an operation that writes nothing believes it is
+        // guarding something. Letting the operation proceed would leave that
+        // belief intact and unearned, so it is refused before the connection is
+        // taken and the card is never reached. `StepInterpreter` repeats the
+        // check for an interpreter driven directly; the two answer to different
+        // owners and neither is redundant.
+        if (beforeWriting != null && operation.steps.none { it.kind.writesToCard }) {
+            throw ProfileError.NoWriteStepToGuard(operationNamed)
+        }
 
         connection.withTransport { transport ->
             val session = CardSession(profile, transport, recording = recordTranscripts)
@@ -215,9 +271,13 @@ public class EIDReader(
             StandardNativeOperations.register(interpreter)
 
             connection.report(CardSessionStatus.EstablishingSecureChannel)
+            // NO CHECK ON `establishSession`. It is the library's own preamble,
+            // it is the same for every operation, and nothing it can read has
+            // been read yet. The seam belongs to the operation the caller asked
+            // for.
             interpreter.run(StandardOperation.establishSession, context)
             connection.report(CardSessionStatus.Running(operationNamed))
-            interpreter.run(operationNamed, context)
+            interpreter.run(operationNamed, context, beforeWriting)
         }
     }
 }

@@ -49,6 +49,32 @@ public enum class ProfileStepKind(public val wireValue: String) {
     native("native"),
     ;
 
+    /**
+     * Whether a step of this kind MUTATES the card.
+     *
+     * EXACTLY ONE KIND DOES. [changeReferenceData] replaces a password the card
+     * stores; every other kind selects, reads, computes or authenticates and
+     * leaves the card as it found it.
+     *
+     * [verify] is deliberately NOT one of these. It PRESENTS a password rather
+     * than storing one, and it is the step that authorises everything after it,
+     * so treating it as a write would put a caller's inspection before the card
+     * had returned anything worth inspecting.
+     *
+     * [native] is NOT one either, and that is a stated limit rather than an
+     * oversight: a native operation is code the HOST registered and this library
+     * cannot see inside it. A host that registers one that writes owns the check
+     * itself.
+     *
+     * THIS IS THE ONE PLACE THE LIBRARY DECIDES WHAT "BEFORE THE WRITE" MEANS,
+     * and it is a property of a STEP rather than of an OPERATION. The library
+     * dispatches steps, so it knows what each one does; operations are NAMED by
+     * the profile, which the host supplies and may define freely, which is
+     * exactly why `CardSessionStatus` refuses to categorise them as reading or
+     * writing. The distinction survives here because it is made one layer lower.
+     */
+    public val writesToCard: Boolean get() = this == changeReferenceData
+
     public companion object {
         public fun fromWireValue(value: String): ProfileStepKind? = entries.firstOrNull { it.wireValue == value }
     }

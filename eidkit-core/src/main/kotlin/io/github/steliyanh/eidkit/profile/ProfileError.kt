@@ -45,6 +45,18 @@ public sealed class ProfileError(message: String) : Exception(message) {
     public class UnregisteredNativeOperation(public val name: String) :
         ProfileError("no native operation is registered as '$name'")
 
+    /**
+     * A caller supplied a [PreWriteCheck] for an operation that writes nothing,
+     * so the check could never have run.
+     *
+     * Raised BEFORE the connection is taken. A check that silently never fires
+     * is worse than no check at all: the caller believes it aborted the write
+     * that never happened, and would believe it just as firmly about a write
+     * that did. Naming the operation is the whole of the diagnosis.
+     */
+    public class NoWriteStepToGuard(public val operation: String) :
+        ProfileError("operation '$operation' writes nothing, so the supplied pre-write check could never run")
+
     public class UnexpectedStatusWord(
         public val operation: String,
         public val step: Int,
