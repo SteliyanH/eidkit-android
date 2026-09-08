@@ -61,6 +61,27 @@ public sealed class ProfileError(message: String) : Exception(message) {
                 "so the supplied pre-write check could never run",
         )
 
+    /**
+     * A VALUE AN OPERATION WAS ABOUT TO HAND BACK DID NOT COME FROM WHERE THIS
+     * LIBRARY SAYS IT COMES FROM.
+     *
+     * Raised at the RETURN BOUNDARY, out of what actually ran, rather than
+     * predicted from the step list at load. [CardProfileLoader] refuses the half
+     * of this property that is decidable from a profile — earlier, more cheaply,
+     * and without reaching a card — and this is the half that is only a fact once
+     * the interpreter has run. Neither replaces the other; see [ValueProvenance].
+     *
+     * [required] and [found] are SHAPES, not octets: "the card's answer to a
+     * 'pso' carrying this library's digest of the caller's challenge" against
+     * "read out of a card file". Nothing here can carry a card value, because a
+     * provenance summary names origins and never contents.
+     */
+    public class UnprovenReturnValue(public val key: String, public val required: String, public val found: String) :
+        ProfileError(
+            "the value under '$key' is not one this library can hand back: it must be $required, " +
+                "and it is $found",
+        )
+
     public class UnexpectedStatusWord(
         public val operation: String,
         public val step: Int,

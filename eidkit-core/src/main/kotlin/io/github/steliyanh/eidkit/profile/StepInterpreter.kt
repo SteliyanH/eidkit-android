@@ -79,12 +79,106 @@ public class OperationContext(
 ) {
     private val storage: MutableMap<String, RuntimeValue> = values.toMutableMap()
 
+    /**
+     * WHERE EACH VALUE CAME FROM, KEYED BY THE SAME NAME AND HELD BESIDE IT
+     * RATHER THAN INSIDE IT.
+     *
+     * Beside, and not inside [RuntimeValue], BECAUSE A PROFILE CAN CHOOSE A
+     * VALUE. A step decides which octets land under a name; nothing a profile
+     * writes decides what is recorded here, because every entry is written by the
+     * interpreter branch that actually produced the value. [ValueProvenance] sets
+     * that argument out in full.
+     *
+     * Private, and read through [provenanceOf], so a key nothing wrote answers
+     * [ValueProvenance.Unattributed] rather than null — "nothing said" must be a
+     * value a check can refuse, not an absence that reads as agreement.
+     *
+     * Seeded values are the CALLER'S, by name. That is what makes
+     * `CallerSupplied(ContextKey.challenge)` mean the string a host passed to
+     * `signChallenge` rather than merely a name a profile could also have written
+     * to: a step that writes `into: "challenge"` replaces the stamp with whatever
+     * that step actually did.
+     */
+    private val origins: MutableMap<String, ValueProvenance> =
+        values.keys.associateWith { ValueProvenance.CallerSupplied(it) as ValueProvenance }.toMutableMap()
+
+    /**
+     * THE CARD ANSWERS THIS OPERATION KEPT, IN THE ORDER IT KEPT THEM.
+     *
+     * A ledger rather than a count, because the question at the boundary is not
+     * "how many card answers were there" but "how many answers to THIS digest
+     * were kept, so that which one the caller receives is not a guess". A `pso`
+     * whose answer is discarded — no `into` — never appears here and cannot be
+     * the value returned.
+     *
+     * It is not cleared between the preamble and the operation: one
+     * [StepInterpreter] runs both against one context, and an answer kept by
+     * `establishSession` is as much a kept answer as any other.
+     */
+    private val answers: MutableList<ValueProvenance> = mutableListOf()
+
+    /**
+     * What the interpreter is running RIGHT NOW, for stamping a write made
+     * through the public [set].
+     *
+     * `internal`, so it cannot be set from outside this module: a host's native
+     * operation writes through [set] and is stamped
+     * [ValueProvenance.HostOperation], and there is no spelling available to it
+     * that says anything else.
+     */
+    internal var currentStepAttribution: ValueProvenance? = null
+
     public val values: Map<String, RuntimeValue> get() = storage.toMap()
+
+    /** The kept card answers, oldest first. */
+    public val keptCardAnswers: List<ValueProvenance> get() = answers.toList()
 
     public operator fun get(key: String): RuntimeValue? = storage[key]
 
+    /**
+     * Reading is unchanged; WRITING THROUGH THIS IS STAMPED.
+     *
+     * It is the only write available outside this module, so it is where a host
+     * native operation's output is attributed. Inside a `native` step it records
+     * that host operation by name; outside any step it records the caller.
+     * Neither can be chosen by the writer.
+     */
     public operator fun set(key: String, value: RuntimeValue) {
         storage[key] = value
+        origins[key] = currentStepAttribution ?: ValueProvenance.CallerSupplied(key)
+    }
+
+    /**
+     * Where the value under [key] came from. [ValueProvenance.Unattributed] when
+     * nothing wrote it, which is a fact a check can refuse rather than an absence.
+     */
+    public fun provenanceOf(key: String): ValueProvenance = origins[key] ?: ValueProvenance.Unattributed
+
+    /**
+     * Writes a value the INTERPRETER produced, with the origin the branch that
+     * produced it knows. Internal: a profile and a host both reach [set] instead,
+     * and neither can name an origin.
+     */
+    internal fun record(key: String, value: RuntimeValue, from: ValueProvenance) {
+        storage[key] = value
+        origins[key] = from
+        if (from is ValueProvenance.CardResponse) answers.add(from)
+    }
+
+    /**
+     * A COPY, PROVENANCE AND ALL, for the pre-write check.
+     *
+     * `OperationContext` is a mutable class on this platform and a value on the
+     * twin, so a fresh one is constructed to give both platforms the same
+     * guarantee: a check observes, it does not steer. It must carry the stamps
+     * too, or the two platforms would hand a host different objects.
+     */
+    internal fun snapshot(): OperationContext {
+        val copy = OperationContext(keyType, values, signingDigest)
+        copy.origins.clear()
+        copy.origins.putAll(origins)
+        copy.answers.addAll(answers)
+        return copy
     }
 }
 
@@ -246,7 +340,7 @@ public class StepInterpreter(private val session: CardSession) {
                 // here is the caller's, not a step failure of ours, so it is
                 // neither logged as one nor filtered through a `catch` that
                 // names one of our types.
-                beforeWriting.check(OperationContext(context.keyType, context.values))
+                beforeWriting.check(context.snapshot())
             }
             try {
                 run(step, context)
@@ -321,8 +415,15 @@ public class StepInterpreter(private val session: CardSession) {
                 // unwrapped from its container — the same octets the twin
                 // stores, which reaches them through a response whose body it
                 // replaced with them.
-                val response = session.generalAuthenticate(resolveBytes(data, context), expectedLength, isLast = true)
-                step.into?.let { context[it] = RuntimeValue.Bytes(response) }
+                val resolved = resolve(data, context)
+                val response = session.generalAuthenticate(resolved.bytes, expectedLength, isLast = true)
+                step.into?.let {
+                    context.record(
+                        it,
+                        RuntimeValue.Bytes(response),
+                        ValueProvenance.CardResponse(resolved.origin, ProfileStepKind.generalAuthenticate),
+                    )
+                }
             }
 
             ProfileStepKind.verify -> {
@@ -346,14 +447,33 @@ public class StepInterpreter(private val session: CardSession) {
                 val p2 = step.p2 ?: throw ProfileError.MissingRequiredField("step.p2")
                 val data = step.data ?: throw ProfileError.MissingRequiredField("step.data")
                 val expectedLength = step.le?.let { resolveInt(it, context) }
-                val response = session.performSecurityOperation(p1, p2, resolveBytes(data, context), expectedLength)
-                step.into?.let { context[it] = RuntimeValue.Bytes(response.data) }
+                val resolved = resolve(data, context)
+                val response = session.performSecurityOperation(p1, p2, resolved.bytes, expectedLength)
+                step.into?.let {
+                    context.record(
+                        it,
+                        RuntimeValue.Bytes(response.data),
+                        ValueProvenance.CardResponse(resolved.origin, ProfileStepKind.pso),
+                    )
+                }
             }
 
             ProfileStepKind.native -> {
                 val name = step.native ?: throw ProfileError.MissingRequiredField("step.native")
                 val operation = natives[name] ?: throw ProfileError.UnregisteredNativeOperation(name)
-                operation.run(session, step, context)
+                // A HOST'S NATIVE OPERATION WRITES THROUGH THE PUBLIC `set`, AND
+                // THIS IS WHAT STAMPS IT. `CardMutation.hostDefined` says this
+                // library does not claim to know what host code DOES; the same
+                // boundary here says its output is not mistaken for something the
+                // card produced. This library's OWN natives record more than this,
+                // from inside, which they are entitled to do because they are
+                // this library's.
+                context.currentStepAttribution = ValueProvenance.HostOperation(name)
+                try {
+                    operation.run(session, step, context)
+                } finally {
+                    context.currentStepAttribution = null
+                }
             }
         }
     }
@@ -377,10 +497,10 @@ public class StepInterpreter(private val session: CardSession) {
                 session.select(session.profile.file(member), step.expectSw, step.onSw)
                 collected.add(readBytes(step))
             }
-            context[into] = RuntimeValue.ByteGroups(collected)
+            context.record(into, RuntimeValue.ByteGroups(collected), ValueProvenance.CardFileContents)
         } else {
             session.select(session.profile.file(name), step.expectSw, step.onSw)
-            context[into] = RuntimeValue.Bytes(readBytes(step))
+            context.record(into, RuntimeValue.Bytes(readBytes(step)), ValueProvenance.CardFileContents)
         }
     }
 
@@ -395,13 +515,51 @@ public class StepInterpreter(private val session: CardSession) {
     // the moment one is wanted the step becomes a native operation instead.
 
     /** @throws ProfileError.UnresolvedVariable naming the reference that failed. */
-    internal fun resolveBytes(value: ProfileValue, context: OperationContext): ByteArray = when (value) {
-        is ProfileValue.Literal -> value.bytes
-        is ProfileValue.Integer -> byteArrayOf(value.value.toByte())
-        is ProfileValue.Reference ->
-            resolveProfileReference(value.name, context)?.bytesValue
-                ?: context[value.name]?.bytesValue
-                ?: throw ProfileError.UnresolvedVariable(value.name)
+    internal fun resolveBytes(value: ProfileValue, context: OperationContext): ByteArray = resolve(value, context).bytes
+
+    /** What a reference resolved to, AND WHICH BRANCH ANSWERED. */
+    internal class Resolved(public val bytes: ByteArray, public val origin: ValueProvenance)
+
+    /**
+     * The same resolution as [resolveBytes], AND WHERE THE ANSWER CAME FROM.
+     *
+     * ## THIS IS WHERE A DOTTED ALIAS STOPS BEING ONE
+     *
+     * A reference is tried against PROFILE METADATA FIRST and against the
+     * operation context second, and that order is load-bearing: a step naming
+     * `keys.signing.ref` is sent a key reference byte even when a context entry
+     * spelled exactly `keys.signing.ref` exists and holds something else. A rule
+     * that compares the two SPELLINGS — as a load-time scan must, having only the
+     * profile to read — sees one name and concludes the step sends what the
+     * context holds.
+     *
+     * This function has no such problem, because it does not compare spellings:
+     * it reports the branch it took. A value that came out of profile metadata is
+     * [ValueProvenance.ProfileMetadata], a value that came out of the context
+     * carries that entry's own recorded origin, and a literal is the profile's own
+     * octets.
+     *
+     * The bytes returned are IDENTICAL to what [resolveBytes] returned before this
+     * existed — same order of attempts, same errors, same values. Only the second
+     * member of [Resolved] is new.
+     *
+     * @throws ProfileError.UnresolvedVariable naming the reference that failed.
+     */
+    internal fun resolve(value: ProfileValue, context: OperationContext): Resolved = when (value) {
+        is ProfileValue.Literal ->
+            Resolved(value.bytes, ValueProvenance.ProfileMetadata("a literal in the step"))
+        is ProfileValue.Integer ->
+            Resolved(byteArrayOf(value.value.toByte()), ValueProvenance.ProfileMetadata("an integer in the step"))
+        is ProfileValue.Reference -> {
+            val fromProfile = resolveProfileReference(value.name, context)?.bytesValue
+            if (fromProfile != null) {
+                Resolved(fromProfile, ValueProvenance.ProfileMetadata(value.name))
+            } else {
+                val fromContext = context[value.name]?.bytesValue
+                    ?: throw ProfileError.UnresolvedVariable(value.name)
+                Resolved(fromContext, context.provenanceOf(value.name))
+            }
+        }
     }
 
     /** @throws ProfileError.UnresolvedVariable naming the reference that failed. */

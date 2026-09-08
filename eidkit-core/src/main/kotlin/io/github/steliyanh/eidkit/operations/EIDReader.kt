@@ -10,6 +10,8 @@ import io.github.steliyanh.eidkit.profile.PreWriteCheck
 import io.github.steliyanh.eidkit.profile.ProfileError
 import io.github.steliyanh.eidkit.profile.RuntimeValue
 import io.github.steliyanh.eidkit.profile.StepInterpreter
+import io.github.steliyanh.eidkit.profile.cardFileValueThisLibraryCanVouchFor
+import io.github.steliyanh.eidkit.profile.signatureThisLibraryCanVouchFor
 import io.github.steliyanh.eidkit.protocols.SigningDigest
 import io.github.steliyanh.eidkit.session.CardConnection
 import io.github.steliyanh.eidkit.session.CardSession
@@ -164,12 +166,28 @@ public class EIDReader(public val profile: CardProfile, private val connection: 
         can?.let { context[ContextKey.can] = RuntimeValue.Text(it) }
         run(StandardOperation.signChallenge, context, beforeWriting)
 
-        val signature = context[ContextKey.signedChallenge]?.bytesValue
-            ?: throw ProfileError.UnresolvedVariable(ContextKey.signedChallenge)
+        // THE GUARANTEE IS MADE HERE, SO IT IS CHECKED HERE, OUT OF WHAT RAN.
+        //
+        // Five reviews improved a load-time SCAN of the step list and each one was
+        // evaded by something the scan could not see: an implicit `into`, a dotted
+        // name that resolves against profile metadata, a second PERFORM SECURITY
+        // OPERATION the profile parameterises. Those are runtime facts, so this is
+        // where they are facts. The load-time refusals STAY — they fail earlier,
+        // more cheaply, and without a card — and this is what they could never be:
+        // evidence rather than prediction.
+        //
+        // IT CANNOT UN-ASK THE CARD. By the time this runs the card has already
+        // done whatever the profile told it to; what this prevents is the CALLER
+        // RECEIVING those octets under a promise this library cannot keep. That is
+        // the correct division: the load refusal stops the ceremony from ever
+        // being run, and this stops its result from ever being believed.
+        val signature = context.signatureThisLibraryCanVouchFor(digest)
         return SignedChallenge(
             signature = signature,
-            certificate = context[ContextKey.certificate]?.bytesValue ?: ByteArray(0),
-            certificateChain = context[ContextKey.certificateChain]?.groupsValue.orEmpty(),
+            certificate = context.cardFileValueThisLibraryCanVouchFor(ContextKey.certificate)
+                ?.bytesValue ?: ByteArray(0),
+            certificateChain = context.cardFileValueThisLibraryCanVouchFor(ContextKey.certificateChain)
+                ?.groupsValue.orEmpty(),
         )
     }
 
@@ -269,9 +287,18 @@ public class EIDReader(public val profile: CardProfile, private val connection: 
         can?.let { context[ContextKey.can] = RuntimeValue.Text(it) }
         run(StandardOperation.readCertificateChain, context, beforeWriting)
 
-        val certificate = context[ContextKey.certificate]?.bytesValue
-            ?: throw ProfileError.UnresolvedVariable(ContextKey.certificate)
-        return CertificateChain(certificate, context[ContextKey.certificateChain]?.groupsValue.orEmpty())
+        // THE SAME MECHANISM, AT LOWER STAKES, AND IT COST NOTHING TO EXTEND.
+        // This operation has the shape `signChallenge` had: its documentation says
+        // it reads the certificate off the card, and what it returns is whatever
+        // the profile left under that key — which a `pso`, a `generalAuthenticate`
+        // or a host's native operation may equally have written. [ValueProvenance]
+        // already knows which, so it is asked.
+        val certificate = context.cardFileValueThisLibraryCanVouchFor(ContextKey.certificate)
+            ?.bytesValue ?: throw ProfileError.UnresolvedVariable(ContextKey.certificate)
+        return CertificateChain(
+            certificate,
+            context.cardFileValueThisLibraryCanVouchFor(ContextKey.certificateChain)?.groupsValue.orEmpty(),
+        )
     }
 
     /**

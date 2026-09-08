@@ -10,6 +10,7 @@ import io.github.steliyanh.eidkit.profile.NativeOperation
 import io.github.steliyanh.eidkit.profile.ProfileError
 import io.github.steliyanh.eidkit.profile.RuntimeValue
 import io.github.steliyanh.eidkit.profile.StepInterpreter
+import io.github.steliyanh.eidkit.profile.ValueProvenance
 import io.github.steliyanh.eidkit.protocols.CardAccess
 import io.github.steliyanh.eidkit.protocols.PACEHandler
 
@@ -115,6 +116,29 @@ public object StandardNativeOperations {
         val source = step.credential ?: ContextKey.challenge
         val challenge = context[source]?.textValue ?: throw ProfileError.UnresolvedVariable(source)
         val hashed = handler.hashChallenge(challenge.toByteArray(Charsets.UTF_8), context.signingDigest)
-        context[step.into ?: ContextKey.hashedChallenge] = RuntimeValue.Bytes(hashed)
+        // AND IT RECORDS WHAT IT HASHED, UNDER THE KEY IT ACTUALLY WROTE.
+        //
+        // Both `step.credential ?: ContextKey.challenge` and
+        // `step.into ?: ContextKey.hashedChallenge` are resolved HERE and nowhere
+        // else, and a load-time scan reading the profile sees null for either.
+        // That is the fifth finding in its most direct form: a SECOND
+        // `hashChallenge` step with no `into` writes `hashedChallenge`
+        // implicitly, so a scan comparing declared `into` fields — null against
+        // "hashedChallenge" — finds no second producer of the digest and passes.
+        // With `credential: "pin"` that second step replaces the digest of the
+        // challenge with a digest of the HOLDER'S PIN, the signing command sends
+        // it, and the card signs the PIN: an offline PIN-guessing oracle handed
+        // back through `SignedChallenge.signature`.
+        //
+        // The record made here is of the EFFECTIVE source and lands under the
+        // EFFECTIVE key, because this is the line where both are decided. The
+        // digest ALGORITHM is recorded too, so a value hashed with something other
+        // than what the caller asked for is refused even though it is a digest of
+        // the right thing.
+        context.record(
+            step.into ?: ContextKey.hashedChallenge,
+            RuntimeValue.Bytes(hashed),
+            ValueProvenance.LibrarysDigest(context.provenanceOf(source), context.signingDigest),
+        )
     }
 }
