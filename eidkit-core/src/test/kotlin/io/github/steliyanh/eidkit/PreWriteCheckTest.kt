@@ -321,6 +321,99 @@ class PreWriteCheckTest {
         assertEquals(0, writesSeenBy(card))
     }
 
+    // ── 5a. And so do the two conveniences that used to say they did not ──
+
+    /**
+     * `signChallenge` NOW CARRIES THE SEAM, AND THE SNAPSHOT HAS THE CERTIFICATE
+     * IN IT.
+     *
+     * ## WHAT WAS THERE BEFORE
+     *
+     * A comment: "NO PRE-WRITE CHECK, AND NOT BY OVERSIGHT: signing mutates
+     * nothing, and the certificate this operation reads is RETURNED, so a caller
+     * inspects it afterwards with nothing lost." Two things were wrong with it. It
+     * asserted what a step list the PROFILE writes does, which is the one thing
+     * this library must not do. And "inspects it afterwards" is not the same
+     * offer: afterwards is after the card has already done whatever the profile
+     * told it to.
+     *
+     * ## WHY THE PARAMETER RATHER THAN ONLY A REFUSAL
+     *
+     * A known write in `signChallenge` is refused at load — that half is
+     * decidable. `mse` and `pso` are not: their effect is chosen by parameters the
+     * profile supplies, and a signing ceremony genuinely needs both. Where the
+     * library cannot know, it does not assert; it gives the host the seam.
+     *
+     * THIS TEST COULD NOT BE WRITTEN AGAINST THE PRECEDING TREE. It is not that it
+     * failed — `signChallenge` had no such parameter, so the file did not compile.
+     * That is the strongest form of red there is.
+     */
+    @Test
+    fun signChallengeCarriesTheSeamAndTheSnapshotHasTheCertificate() = runBlocking {
+        val profile = profile()
+        val completed = card(profile)
+        val signature = EIDReader(profile, DirectCardConnection(completed))
+            .signChallenge("a challenge", personalIdentificationNumber, cardAccessNumber, CardKeyType.rsa)
+        assertTrue(signature.signature.isNotEmpty())
+        val exchangesWhenCompleted = completed.exchanges.size
+
+        val aborted = card(profile)
+        val reader = EIDReader(profile, DirectCardConnection(aborted))
+        var seen: ByteArray? = null
+        try {
+            reader.signChallenge(
+                "a challenge",
+                personalIdentificationNumber,
+                cardAccessNumber,
+                CardKeyType.rsa,
+            ) { context ->
+                seen = context[ContextKey.certificate]?.bytesValue
+                throw HolderMismatch("the signed-in holder", "somebody else")
+            }
+            throw AssertionError("signChallenge did not honour the check")
+        } catch (expected: HolderMismatch) {
+            assertEquals("somebody else", expected.found)
+        }
+
+        assertArrayEquals(
+            "the check was handed the certificate the card served, before anything was signed",
+            holderFile,
+            seen,
+        )
+        assertTrue(
+            "the abort stopped nothing: the same exchanges reached the card either way",
+            aborted.exchanges.size < exchangesWhenCompleted,
+        )
+        assertTrue("the session ran: the check is inside it, not before it", aborted.exchanges.isNotEmpty())
+    }
+
+    /**
+     * `readCertificateChain` CARRIES IT TOO, AND FOR A PROFILE THAT GENUINELY ONLY
+     * READS IT SAYS SO.
+     *
+     * The refusal is the RIGHT answer here rather than an awkward one. This
+     * fixture's `readCertificateChain` is two reads and a native, every one of
+     * which this library can vouch for, so there is nothing for a barrier to stand
+     * in front of — and the caller is told that, truthfully, before the card is
+     * reached, instead of being handed a check that would silently never fire.
+     */
+    @Test
+    fun readCertificateChainCarriesTheSeamAndRefusesItWhenThereIsNothingToStop() {
+        val profile = profile()
+        val card = card(profile)
+        val reader = EIDReader(profile, DirectCardConnection(card))
+
+        try {
+            runBlocking {
+                reader.readCertificateChain(personalIdentificationNumber, cardAccessNumber) { }
+            }
+            throw AssertionError("a check was accepted for an operation with nothing to guard")
+        } catch (expected: ProfileError.NoWriteStepToGuard) {
+            assertEquals(StandardOperation.readCertificateChain, expected.operation)
+        }
+        assertTrue("the card was reached before the refusal", card.exchanges.isEmpty())
+    }
+
     // ── 6. A check that could never fire is refused before the card ───────
 
     @Test
