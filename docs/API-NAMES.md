@@ -81,8 +81,8 @@ by accident.
 | `ExtendedLengthAdapter` | **present** | `transport/wrappers/` — refuses an overlong body, clamps an extended Le on a short-only link |
 | `GetResponseWrapper` | **present** | `transport/wrappers/` — the 61xx chain, BOUNDED by `maxExchanges`, overridable per instance |
 | `WrongLengthRetryWrapper` | **present** | `transport/wrappers/` — 6Cxx, retried EXACTLY once |
-| `SecureMessagingWrapper` | **present** | Lock, `install`, `remove`, `isEstablished` and `transceive`. The session is claimed in one guarded step and used outside the lock, because holding a `ReentrantLock` across a suspension point deadlocks a dispatcher. Carries assertion 2 of 3. Its place in the ASSEMBLED chain — 61xx below it, recording above it — is pinned by `TransportWrapperTest`. |
-| `RecordingWrapper` | **present** | Guarded mutation, snapshot `transcript`, and a failed exchange is not recorded. The GUARD, as distinct from the snapshot, is pinned under genuine parallel callers. |
+| `SecureMessagingWrapper` | **present** | Lock, `install(algorithm, ksenc, ksmac, ssc)`, `remove`, `isEstablished` and `transceive`. OWNS the `SecureMessaging` it builds and never hands it out — §1.1a. The session is claimed in one guarded step and used outside the lock, because holding a `ReentrantLock` across a suspension point deadlocks a dispatcher. Carries assertion 2 of 3. Its place in the ASSEMBLED chain — 61xx below it, recording above it — is pinned by `TransportWrapperTest`. |
+| `RecordingWrapper` | **present** | Guarded mutation, snapshot `transcript`, `redactValue`, and a failed exchange is not recorded. Redacts by PROVENANCE — §1.3. The GUARD, as distinct from the snapshot, is pinned under genuine parallel callers. |
 | `LoggingWrapper` | **present** | Header, two lengths and status word. Never a body. |
 | `ReplayTransport` | **present** | Cursor claimed and advanced as one step, before the divergence check — pinned under contention, by counting rather than by reading the field. |
 | `TranscriptEntry` | **present** | Arrays copied in and out. |
@@ -130,7 +130,67 @@ NFC, four for CCID — and none of it is a decision.
 | `CardSession`, `StepInterpreter`, `PACEHandler`, `SecureMessaging` NOT publishable | **present** (stated in KDoc on each) |
 | assertion count is exactly three | **present** — `NFCCardTransport` (1 of 3), `SecureMessagingWrapper` (2 of 3) and `UsbCCIDBulkLink` (3 of 3). `CCIDCardTransport` adds none: it holds no platform handle at all, only a `CCIDBulkLink` and an `AtomicInteger`, and both transports assert by reflection that they have no mutable field. **The third was RAISED on `UsbCCIDBulkLink` as a review question rather than added unilaterally, and has since been reviewed and APPROVED** — see §1.1a below for the ruling and where the argument lives. Pinned by `ThreadSafetyAssertionCountTest`, which names all three and fails if a fourth type acquires one |
 
+### §1.3 — a transcript never carries a credential, and PROVENANCE decides
+
+`RecordingWrapper` sits ABOVE `SecureMessagingWrapper`, which is what makes a
+transcript replayable and is also what exposes it. The data field of a command
+that carries a credential is BLANKED before the entry is built; header,
+parameters and LENGTH survive.
+
+**IT WAS A DENYLIST OF THREE INSTRUCTION BYTES — THE LAST ONE IN EITHER
+REPOSITORY, AND THE SHAPE THIS PROJECT'S LAW FORBIDS.** It was also wrong three
+ways: it MISSED what the profile can do (a `$pin` in a `pso`, an `mse` or a
+`generalAuthenticate` step is three instructions none of which was listed); it
+MISSED what the standard does (ISO 7816-4 gives VERIFY a second instruction byte
+and the list named one); and it OVER-REDACTED (any command sharing a listed byte
+lost its body whether or not it carried a password).
+
+**REDACTION IS BY PROVENANCE**, and the layers that KNOW say so:
+`CardSession.verify` and `CardSession.changeReferenceData` know BY CONSTRUCTION —
+the argument they are handed IS the verification data and IS the reference data —
+and register it before the command is built, which covers a host driving a
+session directly. `StepInterpreter` registers every context value found under a
+credential name, taking the UNION of `ContextKey.credentialBearing` (`can`,
+`pin`, `puk`, `newPin`, mirrored) and the PROFILE'S OWN credential names, because
+`verify` and `pace` look their password up under a name the profile chooses.
+
+`RecordingWrapper.redactValue` is public on both platforms: the seam for the case
+the library cannot see.
+
+**THE MATCH IS "CARRIES", NOT "EQUALS".** `generalAuthenticate` wraps the
+profile's value in the standard's own template before sending, so the data field
+is not the password — it contains it. Both suites assert this on the real step.
+
+**WHAT IT COSTS, RECORDED RATHER THAN LEFT TO BE FOUND.** The recorder HOLDS the
+credential octets for the life of the session. Bounded: the same octets are
+already in the `OperationContext` and in the `CommandAPDU` about to be sent, the
+set is session-scoped and under the lock that already guarded the entries,
+`reset()` clears it WITH the transcript, and nothing hands it back. A provenance
+flag threaded through every command-building method was the alternative and was
+rejected: a flag is a thing a new call site can forget.
+
 ### §1.1a — the third assertion: the ruling, and where the argument lives
+
+**AND ASSERTION 2 OF 3 WAS UNSOUND UNTIL THIS WEEK, INSIDE THE CHANGE THAT MADE
+IT.** `SecureMessagingWrapper`'s exclusion is per WRAPPER; the state it protects,
+the send sequence counter, lived in a `SecureMessaging` the wrapper did not own.
+`install` was public and took an externally supplied reference, and on THIS
+PLATFORM ONLY `PACEHandler.doPACE` additionally RETURNED the object it had just
+installed — with a KDoc saying that was so "a caller, or a test, can hold the
+thing that was installed". So one `SecureMessaging` could reach two wrappers, each
+passing its own flag, both then mutating one counter.
+
+**THE STATE IS NOW UNSHAREABLE.** `install(algorithm, ksenc, ksmac, ssc)` takes
+key material and the wrapper CONSTRUCTS the object it owns, keeping the only
+reference; `PACEChannel.installSecureMessaging` takes the same four; `doPACE`
+returns nothing, matching the twin. The other answer — put the exclusion inside
+`SecureMessaging` — cannot work, because the unit that must be exclusive is
+protect → send → unprotect, a span that suspends on a card and that
+`SecureMessaging` never sees; a lock inside it would make each half atomic and
+still let two exchanges interleave, which is memory-safe and protocol-dead and is
+the very outcome §1.1 gives as the reason `SecureMessaging` must not claim
+shareability. Both suites assert two wrappers built from one set of keys emit
+BYTE-IDENTICAL first protected commands.
 
 **RAISED, THEN REVIEWED, THEN APPROVED — and that order is the point.** A
 previous revision of this document ended the row above with *"a reviewer should
@@ -327,10 +387,15 @@ the wire at run time.
 | `CardProfileLoader.load(stream)` | **present** — divergence 2, the assets-are-streams one. A stream that fails MID-READ raises its own `IOException`, unwrapped and by identity; a stream that merely ENDS early is a `ProfileError`, because that is a fact about the profile |
 | `CardProfileLoader.template()` | **present** — resource path AND file digest pinned by `SharedArtefactParityTest` |
 | `CardProfileLoader.templateCardIdentifier` | **present** — the string a host compares against to refuse the shipped template; see §4.1 |
-| `ProfileFile`, `ProfileCredential`, `ProfileKey`, `ProfileKeySlot`, `ProfileOperation`, `ProfileStep` | **present** |
+| `ProfileFile`, `ProfileCredential`, `ProfileKey`, `ProfileKeySlot`, `ProfileOperation`, `ProfileStep` | **present** — constructors now `internal`, matching the twin. See §4.4 |
+| `CardProfile` constructor | **`private`, with an `internal` `CardProfile.of` beside it.** NOT a mirror of the twin's keyword and deliberately so — see §4.4 |
+| `CardMutation` | **present** — `none`, `writes`, `profileDecided`, `hostDefined`. See §4.3 |
+| `ProfileStepKind.mayMutateCard` | **present** — the predicate the preamble refusal and the barrier both read. See §4.3 |
+| `StandardOperation.libraryVouchesNothingIsWritten` | **present** — `signChallenge`, `readCertificateChain`. See §4.2 |
+| `ProfileRefusals` | **internal on both platforms**, never API. The load-time refusals that are about what an operation DOES rather than about whether the profile is well formed |
 | `ProfileValue`, `RuntimeValue`, `OperationContext`, `NativeOperation` | **present** |
 | `PreWriteCheck` | **present** — a `fun interface` here, a `typealias` on the twin, which is the same shape each language spells its own way. See §6.3 |
-| `ProfileStepKind.writesToCard` | **present** — true for exactly one kind on both platforms, pinned by `MirroredNamesTest.theWritingStepKindIsTheSameOneOnBothPlatforms` |
+| `ProfileStepKind.writesToCard` | **present** — true for exactly one kind on both platforms, pinned by `MirroredNamesTest.theWritingStepKindIsTheSameOneOnBothPlatforms`. Now DERIVED from `mutation`, so the two cannot drift; meaning and membership unchanged |
 | `ProfileStepKind`, `FileSelectionMode`, `CredentialKind`, `CardKeyType` | **present** — wire values pinned by `MirroredNamesTest` |
 | `StatusWordPattern` | **present** |
 | `StatusWordMapping` | **present** |
@@ -342,31 +407,121 @@ the wire at run time.
 asserts it by enumerating the type's fields — because the predecessors put the
 reference byte in the raw value and then hard-coded one of the two.
 
-### §4.2 — A PROFILE WHOSE `establishSession` WRITES IS REFUSED AT LOAD
+### §4.4 — A PROFILE IS OBTAINED BY LOADING ONE, AND BY NOTHING ELSE
 
-**Present on both platforms, and no new error case was invented for it.**
-`CardProfileLoader` walks `establishSession`'s step list and throws
-`ProfileError.InvalidValue`, naming `operations.establishSession.steps[n].op`
-and saying that the step writes to the card while session establishment runs
-before any pre-write check can see what the card returned.
+**THIS PLATFORM WAS WEAKER AND IS NOT ANY MORE.** `CardProfile` and its six
+component types had PUBLIC constructors here and internal ones on the twin. Every
+load-time invariant the loader holds — the two refusals in §4.2, the signing
+floor, the acyclic `under` check, referential integrity, the schema version — was
+therefore bypassable on this side by constructing a profile directly, and every
+refusal added made that door worth more.
 
-**The attack it refuses.** `EIDReader` runs `establishSession` before every
-operation and runs it WITHOUT the caller's `beforeWriting` check, because at
-that point the card has returned nothing for a check to inspect. A hostile
-profile exploited exactly that gap: put a `changeReferenceData` step into
-`establishSession`, and a SECOND one into the operation the host actually asked
-for, so the `NoWriteStepToGuard` validation still accepts the host's callback
-and the host believes it is guarded while an unguarded write has already
-happened.
+**MIRRORING THE KEYWORD WOULD HAVE MIRRORED THE APPEARANCE OF THE PROPERTY AND
+NOT THE PROPERTY, AND THAT WAS MEASURED RATHER THAN ASSUMED.** Kotlin compiles an
+`internal` constructor to a PUBLIC JVM constructor — `javap` on the class file
+shows it plainly — so `internal` stops a Kotlin consumer and does nothing
+whatever to a Java one, who may write `new CardProfile(...)` and walk past
+everything. Swift's `internal` has no such hole. Copying the keyword would have
+been exactly the failure rule 1 of this document exists to name.
 
-**Why at load rather than at run time.** Running `establishSession` under the
-same barrier was the alternative and it is worse: the barrier's whole content is
-a snapshot of what the card has returned so far, and before session
-establishment that snapshot is empty — the check would be handed nothing to
-decide on and would have to say yes. The limit is stated rather than hidden: a
-`native` step is not a write, so a host that registers a writing native
-operation into `establishSession` owns that, because the library cannot see
-inside code the host supplied.
+So `CardProfile`'s primary constructor is `private` and `CardProfile.of` is the
+`internal` way in. The compiler's synthetic access bridge is `ACC_SYNTHETIC` and
+`javac` refuses to reference a synthetic member, so the door is shut in both
+languages at source level, which is what the twin actually guarantees.
+
+**THE OTHER SIX GET `internal constructor` AND NOT THE PRIVATE TREATMENT**, and
+that is proportion rather than fatigue: none of them can be handed to
+`EIDReader`. The only thing that can is a `CardProfile`, and it cannot be
+assembled at all.
+
+**`CardProfile.of` IS NOT API AND IS NOT MIRRORED.** It exists only because
+Kotlin needed it; the twin has no equivalent and must not grow one.
+
+`ProfileVisibilityTest` asserts this against the CLASS FILE rather than the
+source, because no test that read the source could have told `internal` from
+`private` — which is the whole point.
+
+### §4.3 — `CardMutation`: WHAT THE LIBRARY KNOWS, AND WHO KNOWS THE REST
+
+Entries, identical on both platforms: `none`, `writes`, `profileDecided`,
+`hostDefined`. Reached as `ProfileStepKind.mutation`.
+
+**IT WAS A `Boolean` CALLED `writesToCard`, AND A `Boolean` HAS NO SPELLING FOR
+"I CANNOT KNOW".** So `false` was returned where the library meant "not
+decidable", and `false` is what a pre-write barrier and a load-time refusal both
+read as "this step leaves the card as it found it". The KDoc claimed every kind
+other than `changeReferenceData` "leaves the card as it found it", which is not
+true of `mse` — MANAGE SECURITY ENVIRONMENT has modes that act on what the card
+stores, and the mode is chosen by a P1 the PROFILE supplies — nor of `pso`.
+
+That is the same assertion `CardSessionStatus` refuses to make one layer up
+(§2.2), in its own words, because operations are named by the PROFILE. The
+refusal is now made one layer down as well.
+
+Each entry names an OWNER rather than a degree of confidence. Two derived
+predicates, both mirrored: `writesToCard` (`mutation == writes`, membership
+unchanged, what §4.2's convenience refusal reads) and `mayMutateCard` (`writes`
+OR `profileDecided`; `native` excluded by OWNERSHIP — what §4.2's preamble
+refusal reads, and what decides whether a barrier is offered and where it fires).
+
+**WHAT A WRITE MEANS, AND WHAT IT EXCLUDES.** A step writes when the command it
+sends EXISTS IN ORDER TO alter data the card keeps after the session ends, and
+the library can determine that from the step kind alone. It excludes RETRY
+COUNTERS — `verify` consumes an attempt and so does PACE — because `writes` is
+the barrier's trigger and the barrier's content is a snapshot of what the card
+RETURNED: a barrier before the credential step is handed an empty snapshot, which
+is `NoWriteStepToGuard` in a costume, and PACE runs in EVERY operation, so
+counting it would make the barrier mean nothing. It excludes VOLATILE SESSION
+STATE, which does not outlive the session.
+
+### §4.2 — THE LOAD-TIME REFUSALS ABOUT WHAT AN OPERATION DOES
+
+**Present on both platforms, in `ProfileRefusals`, and no new error case was
+invented for any of them:** all three throw `ProfileError.InvalidValue` naming
+the operation, the step index and the field.
+
+**THIS SECTION USED TO DESCRIBE ONE REFUSAL AND NOW DESCRIBES THREE.** It read
+"a profile whose `establishSession` writes is refused at load", and that check
+inspected one key and one predicate. Both were too narrow.
+
+**One — the preamble may contain no `mayMutateCard` step.** It used to be
+`writesToCard`, and only `changeReferenceData` was one, so an `establishSession`
+consisting of a MANAGE SECURITY ENVIRONMENT step passed the check while the
+check's own claim — "the preamble leaves the card as it found it" — was false in
+the check's own file, for a step list run before every operation.
+
+**Two — `signChallenge` and `readCertificateChain` may contain no `writesToCard`
+step.** Named `StandardOperation.libraryVouchesNothingIsWritten` on both sides.
+The library ran both with `beforeWriting = null` and asserted in a comment that
+they were harmless. A profile that put the card's PIN-replacing step into
+`signChallenge` replaced the PIN inside a call made in order to sign, with no
+seam any host could reach. The narrower predicate is deliberate: signing needs
+`mse` and `pso`, so refusing those would refuse every real signing profile — for
+those the library stops asserting and gives the seam (§6.3).
+
+**Three — the signing floor.** `SigningDigest` fixes what a caller may ASK for
+and cannot fix what the card is SENT. Four conditions bind the operation the
+library NAMES `signChallenge`: it contains a `hashChallenge` native step; that
+step hashes the CHALLENGE; nothing later overwrites the key it wrote into; every
+`pso` step sends exactly that key, by reference. **It does not follow the profile
+everywhere** — an operation of the profile's own naming makes no such promise and
+gets no such check.
+
+**Why at load rather than at run time.** Decidable from the profile alone,
+testable with no card present, impossible to forget at a call site, and it names
+the fault rather than a symptom. For the preamble specifically, running it under
+the barrier was the alternative and is worse: the barrier's content is a snapshot
+of what the card returned so far, and before session establishment that snapshot
+is empty — the check would be handed nothing and would have to say yes.
+
+**The limit, stated rather than hidden.** `native` is covered by none of this, on
+either platform: it is code the HOST registered under a name the HOST wrote into
+its own profile. That is `CardMutation.hostDefined`, a boundary of ownership.
+
+`HostileProfileTest` is twelve tests, nine asserting a refusal, every hostile
+profile built by RENAMING OR MOVING what the fixture already declares — so the
+file spells no command parameter. The twin's `HostileProfileTests` mirrors it
+test for test.
 
 ### §4.1 — THE SHIPPED TEMPLATE IS A WORKED EXAMPLE, AND IT USED TO BE EMPTY
 
@@ -539,10 +694,10 @@ were hard-coded in a predecessor and both are named in the KDoc as such.
 
 ```
 EIDReader(profile, connection)
-    signChallenge(challenge, pin, can, keyType, digest): SignedChallenge
+    signChallenge(challenge, pin, can, keyType, digest, beforeWriting): SignedChallenge
     changePin(oldPin, newPin, can, beforeWriting)
     unblockCard(puk, newPin, can, beforeWriting)
-    readCertificateChain(pin, can): CertificateChain
+    readCertificateChain(pin, can, beforeWriting): CertificateChain
     run(operationNamed, context, beforeWriting)
 ```
 
@@ -621,8 +776,28 @@ choosing stored on it.
 **`run` carries it too**, so a profile-defined operation this library has never
 heard of gets the check on the same terms as the ones it has.
 
-**`signChallenge` and `readCertificateChain` do NOT carry it, and not by
-oversight.** Neither mutates the card, and both RETURN the certificate they read.
+**`signChallenge` AND `readCertificateChain` NOW CARRY IT TOO, AND THIS ENTRY
+USED TO SAY THE OPPOSITE.** It read: "they do NOT carry it, and not by oversight
+— neither mutates the card, and both RETURN the certificate they read." That
+ASSERTED WHAT A STEP LIST THE PROFILE WRITES DOES, which is the one thing this
+library must not do; and returning the certificate afterwards is not the same
+offer, because afterwards is after the card has already done what the profile
+told it to. A profile that put a write into `signChallenge` reached the card with
+no seam any host could touch, because neither method took one.
+
+Half of the old claim is now CHECKED — a known write in either is refused at load
+(§4.2). The half that is not decidable, `mse` and `pso`, is this parameter.
+
+**A REFUSAL IS THE RIGHT ANSWER WHEN THERE IS NOTHING TO STOP.** Supplying the
+check for a `readCertificateChain` that really is only reads is
+`NoWriteStepToGuard`, before the card is reached: the library saying truthfully
+that the check would never have fired.
+
+**WHERE IT FIRES, RESTATED.** Before the first step whose `mayMutateCard` is true
+(§4.3). The ACCEPTANCE predicate and the FIRING predicate are THE SAME ONE, which
+is what makes "accepted" mean "will fire". **Nothing moved for the operations
+that already had a barrier**: `changePin` and `unblockCard` reach
+`changeReferenceData` through decidably inert steps.
 
 **A host that does not want it pays nothing**: the parameter defaults to `null`.
 
@@ -778,13 +953,26 @@ the contract:
   will ever confirm it. **This repository carries three unchecked assertions
   where the twin carries two**, and the difference is CCID, which the twin does
   not have.
-* **Three hundred and forty-six tests**, up from two hundred and sixty-eight.
-  Seventy-eight of the new ones are in `eidkit-android`, which had none, and they
-  exist because the seams made the two transports reachable. The count exceeds
-  the twin's and that is NOT a claim to be ahead: what the extra tests buy is a
-  ceremony suite and a CCID protocol suite the twin has no counterpart for,
-  because it has no CCID. The number is the honest measure and it is not a
-  ranking.
+* **`internal` IS NOT A GUARANTEE HERE AND IS ONE ON THE TWIN.** Kotlin compiles
+  an `internal` constructor or member to a PUBLIC JVM one; Swift's `internal` is
+  genuinely absent from the module's surface. Wherever this document says a type
+  is `internal` on both platforms, the Kotlin half stops a Kotlin consumer and
+  does not stop a Java one. It is closed properly for the one type where it could
+  be walked past into a real invariant — `CardProfile`, §4.4 — and it is NOT
+  closed for the rest, because none of them can be handed to `EIDReader`. Anyone
+  adding a Kotlin `internal` and calling it parity with the twin should read §4.4
+  first.
+* **THE TEST COUNT IS NO LONGER WRITTEN HERE, AND THAT IS THE PROJECT'S OWN
+  RULE APPLIED TO THIS DOCUMENT.** This bullet said "three hundred and forty-six
+  tests, up from two hundred and sixty-eight", and it was stale within the week —
+  the same defect-with-a-delay `war-council.yaml` names about counts in prose, in
+  the document that is supposed to be the contract. The suite prints its own total
+  on every run and `tools/verify-test-counts.sh` floors it; read those. What
+  survives here is the part that is not a number: **a good deal of this suite is
+  in `eidkit-android`, which had none, and exists because the two seams made the
+  transports reachable. The total exceeds the twin's and that is NOT a claim to be
+  ahead** — the excess is a CCID protocol suite the twin has no counterpart for,
+  because it has no CCID. A count is a measurement, not a ranking.
 * **The `bouncycastle`-provenance vectors are weaker evidence HERE than on the
   twin.** There BouncyCastle was a vector generator in a scratch harness and
   OpenSSL was the implementation, so those vectors were an independent oracle.
