@@ -63,11 +63,67 @@ import io.github.steliyanh.eidkit.protocols.SigningDigest
  *    resolves against profile metadata is recorded as profile metadata even when
  *    a context entry of the same spelling exists, because the recording is made
  *    by the resolver from the branch it took.
- * 4. **HOST CODE CANNOT REACH THE STAMP.** [OperationContext]'s public `set` is
- *    the only write available outside this module, and it stamps [HostOperation]
- *    while a `native` step is running and [CallerSupplied] otherwise. A host may
- *    produce any value it likes; it cannot produce a value that claims to have
- *    come off a card.
+ * 4. **HOST CODE CANNOT NAME A STAMP.** [OperationContext]'s public `set` is the
+ *    only write a consumer can name, and it stamps [HostOperation] while a
+ *    `native` step is running and [CallerSupplied] otherwise. A host may produce
+ *    any value it likes; there is no spelling available to it that says the
+ *    value came off a card. **Read part 4 together with the section below: on
+ *    this platform it is a statement about what SOURCE CAN EXPRESS, and not
+ *    about isolation.**
+ *
+ * ## WHAT PART 4 IS WORTH ON THE JVM, WHICH IS LESS THAN IT READS LIKE
+ *
+ * THIS SECTION EXISTS BECAUSE PART 4 USED TO BE STATED AS A FACT AND WAS A
+ * CONVENTION. It said host code CANNOT REACH the stamp, resting on `record`,
+ * `snapshot` and `currentStepAttribution` being `internal`. On the twin,
+ * `internal` makes the forging sequence inexpressible and that sentence is
+ * simply true. **KOTLIN `internal` IS NOT A BOUNDARY ON THE JVM.** It compiles
+ * to a PUBLIC method with a mangled name, and `javap` on the built class showed
+ *
+ * ```
+ * public final void record$eidkit_android_eidkit_core(String, RuntimeValue, ValueProvenance)
+ * public final void setCurrentStepAttribution$eidkit_android_eidkit_core(ValueProvenance)
+ * ```
+ *
+ * A Java-source host — or any non-Kotlin JVM code in the same process — could
+ * call those directly, with no reflection, and place the exact
+ * [CardResponse] of a [LibrarysDigest] that `signatureThisLibraryCanVouchFor`
+ * demands, plus the ledger entry it counts. That was verified by compiling such
+ * a caller, not argued from the source.
+ *
+ * Those members now carry `@JvmSynthetic`, and **that closes exactly one thing
+ * and it is worth naming precisely:**
+ *
+ *  * **IT CLOSES JAVA SOURCE.** `javac` refuses to reference a synthetic member,
+ *    so the sequence above no longer compiles. That is the property the twin's
+ *    `internal` already gave, now given here too, and `ProfileVisibilityTest`
+ *    asserts it against the CLASS FILE rather than against the keyword.
+ *  * **IT DOES NOT STOP REFLECTION.** `getDeclaredMethod` finds a synthetic
+ *    method and `setAccessible(true)` calls it. Nothing in a JVM library can
+ *    prevent that.
+ *  * **IT DOES NOT STOP HAND-WRITTEN BYTECODE.** `ACC_SYNTHETIC` is advice to
+ *    compilers. A classfile that names the method verifies and runs.
+ *  * **IT IS NOT A SANDBOX.** Code in this process can also rewrite the fields
+ *    directly, replace the class, or attach an agent. A library does not defend
+ *    against the process it is loaded into and this one does not pretend to.
+ *
+ * **WHO IS DECEIVED IF SOMEBODY DOES IT ANYWAY, WHICH IS THE POINT.** In-process
+ * forgery is the HOST forging a stamp for ITSELF. The party it can mislead is
+ * the host's own downstream caller — the server the certificate and signature
+ * are forwarded to — and that party was never relying on this stamp; it relies
+ * on the card's signature, which this library does not hold the key to and
+ * cannot make. What the mechanism defends against is a HOSTILE OR CARELESS
+ * PROFILE, which is untrusted data the host ships and reviews, and against which
+ * parts 1 to 3 hold with no help from visibility at all. Part 4 keeps honest
+ * host code from accidentally claiming a card origin. It is not, and was never,
+ * a defence against host code that has decided to lie.
+ *
+ * **WHERE THE ANNOTATION IS AND IS NOT APPLIED.** On the members this argument
+ * names, and not module-wide. Every `internal` member of this module has the
+ * same JVM visibility, and annotating all of them would buy nothing except where
+ * a written guarantee rests on invisibility — which is here. A blanket
+ * application would also read as a security boundary, and the four bullets above
+ * are why it is not one.
  *
  * ## WHAT IT DOES NOT ESTABLISH, SAID BEFORE ANYBODY ASKS
  *

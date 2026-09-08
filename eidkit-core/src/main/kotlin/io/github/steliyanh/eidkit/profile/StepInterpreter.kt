@@ -121,11 +121,21 @@ public class OperationContext(
      * What the interpreter is running RIGHT NOW, for stamping a write made
      * through the public [set].
      *
-     * `internal`, so it cannot be set from outside this module: a host's native
-     * operation writes through [set] and is stamped
-     * [ValueProvenance.HostOperation], and there is no spelling available to it
-     * that says anything else.
+     * `internal`, so no Kotlin consumer can set it: a host's native operation
+     * writes through [set] and is stamped [ValueProvenance.HostOperation], and
+     * there is no spelling available to it that says anything else.
+     *
+     * `@JvmSynthetic` BECAUSE `internal` IS NOT A BOUNDARY ON THIS PLATFORM.
+     * Kotlin compiles an `internal` member to a public JVM method with a mangled
+     * name — `setCurrentStepAttribution$eidkit_android_eidkit_core` — which a
+     * Java-source host in the same process could call directly. `@JvmSynthetic`
+     * makes `javac` refuse the reference, which is what the twin's `internal`
+     * gives for free. It stops Java SOURCE and nothing else; see
+     * [ValueProvenance] for what remains and why it is not the guarantee it
+     * looks like. `ProfileVisibilityTest` asserts this against the class file.
      */
+    @get:JvmSynthetic
+    @set:JvmSynthetic
     internal var currentStepAttribution: ValueProvenance? = null
 
     public val values: Map<String, RuntimeValue> get() = storage.toMap()
@@ -158,7 +168,14 @@ public class OperationContext(
      * Writes a value the INTERPRETER produced, with the origin the branch that
      * produced it knows. Internal: a profile and a host both reach [set] instead,
      * and neither can name an origin.
+     *
+     * `@JvmSynthetic` for the reason given on [currentStepAttribution]. THIS IS
+     * THE ONE THAT MATTERED: a Java-source host calling
+     * `record$eidkit_android_eidkit_core` places any [ValueProvenance] it likes
+     * under any name, which is the exact stamp
+     * `signatureThisLibraryCanVouchFor` requires and the ledger entry it counts.
      */
+    @JvmSynthetic
     internal fun record(key: String, value: RuntimeValue, from: ValueProvenance) {
         storage[key] = value
         origins[key] = from
@@ -172,7 +189,11 @@ public class OperationContext(
      * twin, so a fresh one is constructed to give both platforms the same
      * guarantee: a check observes, it does not steer. It must carry the stamps
      * too, or the two platforms would hand a host different objects.
+     *
+     * `@JvmSynthetic` for the reason given on [currentStepAttribution]. A host
+     * receives a snapshot through [PreWriteCheck]; it does not take one.
      */
+    @JvmSynthetic
     internal fun snapshot(): OperationContext {
         val copy = OperationContext(keyType, values, signingDigest)
         copy.origins.clear()

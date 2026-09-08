@@ -5,6 +5,7 @@ package io.github.steliyanh.eidkit
 
 import io.github.steliyanh.eidkit.operations.StandardOperation
 import io.github.steliyanh.eidkit.profile.CardProfile
+import io.github.steliyanh.eidkit.profile.OperationContext
 import io.github.steliyanh.eidkit.profile.ProfileError
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -94,5 +95,99 @@ class ProfileVisibilityTest {
         val profile = Fixtures.profile(Fixtures.EXAMPLE_CARD)
         assertEquals("1.0", profile.schemaVersion)
         assertTrue(profile.operations.containsKey(StandardOperation.establishSession))
+    }
+
+    // ── The provenance stamp, and what `internal` is worth on this platform ──
+
+    /**
+     * THE STAMP-REACHING MEMBERS OF [OperationContext] ARE NOT CALLABLE FROM JAVA
+     * SOURCE.
+     *
+     * ## WHAT THIS IS ABOUT
+     *
+     * `ValueProvenance`'s argument that a stamp cannot be forged rests, in its
+     * fourth part, on [OperationContext]'s public `set` being THE ONLY WRITE
+     * AVAILABLE OUTSIDE THIS MODULE. `record`, `snapshot` and the
+     * `currentStepAttribution` accessors are `internal`, and on the twin
+     * `internal` makes the forging sequence inexpressible.
+     *
+     * **IT DOES NOT DO THAT HERE.** Kotlin compiles an `internal` member to a
+     * PUBLIC JVM method with a mangled name. `javap` on the built class showed
+     *
+     *     public final void record$eidkit_android_eidkit_core(...)
+     *     public final void setCurrentStepAttribution$eidkit_android_eidkit_core(...)
+     *
+     * and a Java-source host in the same process could call the second and then
+     * the first, with no reflection at all, and place any `ValueProvenance` it
+     * liked under any name — including the exact `CardResponse(LibrarysDigest(...),
+     * pso)` that `signatureThisLibraryCanVouchFor` requires, plus the ledger entry
+     * it counts. That is the same defect this file already records for
+     * [CardProfile]'s constructor, one class along.
+     *
+     * `@JvmSynthetic` closes the JAVA-SOURCE half of it: `javac` refuses to
+     * reference a synthetic member, so the sequence stops being expressible in
+     * Java as it already was in Kotlin. IT CLOSES NOTHING ELSE, and
+     * `ValueProvenance`'s header now says so rather than claiming a guarantee the
+     * platform does not give.
+     *
+     * ## WHY THE CLASS FILE AND NOT THE SOURCE
+     *
+     * For the reason this file already gives about the constructor: reading
+     * `internal` in the source is reading the KEYWORD, not the property. Only the
+     * class file can tell whether `javac` would accept the call.
+     *
+     * THIS TEST FAILED AGAINST THE TREE THAT PRECEDED IT, with all four members
+     * listed as callable.
+     */
+    @Test
+    fun theStampReachingMembersAreInvisibleToJava() {
+        val declared = OperationContext::class.java.declaredMethods
+        for (base in STAMP_REACHING) {
+            val named = declared.filter { it.name == base || it.name.startsWith(base + "\u0024") }
+            assertTrue(
+                "no member named '$base' on OperationContext — renamed? this test then checks nothing",
+                named.isNotEmpty(),
+            )
+            assertEquals(
+                "a Java-source host can call these and stamp a value with a provenance of its own " +
+                    "choosing: ${named.filterNot { it.isSynthetic }.map { it.name }}",
+                emptyList<String>(),
+                named.filterNot { it.isSynthetic }.map { it.name },
+            )
+        }
+    }
+
+    /**
+     * THE CONTROL, AND IT IS NOT OPTIONAL HERE.
+     *
+     * The assertion above passes trivially against a class with no such members
+     * and against one where EVERYTHING is synthetic. The members a host is
+     * SUPPOSED to reach must still be reachable, or `@JvmSynthetic` was applied to
+     * the mechanism's public face and the seam a host writes its pre-write check
+     * against has been closed by mistake.
+     */
+    @Test
+    fun theMembersAHostIsMeantToReachAreStillCallableFromJava() {
+        val declared = OperationContext::class.java.declaredMethods
+        for (base in listOf("set", "get", "provenanceOf", "getValues", "getKeptCardAnswers")) {
+            val callable = declared.filter { it.name == base && !it.isSynthetic }
+            assertTrue("OperationContext.$base is not callable from Java any more", callable.isNotEmpty())
+        }
+    }
+
+    private companion object {
+        /**
+         * The members of [OperationContext] whose invisibility `ValueProvenance`'s
+         * fourth argument relies on: the interpreter's own write, the copy handed
+         * to a pre-write check, and the attribution a write through the public
+         * `set` is stamped with. Base names — the JVM mangles an `internal`
+         * member's name and the mangling is not part of the contract.
+         */
+        val STAMP_REACHING = listOf(
+            "record",
+            "snapshot",
+            "getCurrentStepAttribution",
+            "setCurrentStepAttribution",
+        )
     }
 }
