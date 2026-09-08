@@ -120,16 +120,40 @@ class ThreadSafetyAssertionCountTest {
     /**
      * The two carriers that live outside this module are still reachable, so the
      * count is a list and not a number nobody can follow.
+     *
+     * EVERY MUTABLE FIELD IS NAMED HERE, AND THAT IS THE POINT. The exemption
+     * list is not "fields we decided to ignore"; it is the exact set each type's
+     * §1.1 argument claims to guard, so a `var` added later — by anyone, for any
+     * reason — fails this test and has to be argued for. `isExchanging` joined
+     * the list when the audits found that both types' third claim rested on
+     * `DirectCardConnection` refusing overlap, which is a property of a
+     * COLLABORATOR a host is free not to use. Each type now refuses overlap
+     * itself, and this is the flag that does it.
      */
     @Test
     fun theOtherTwoCarriersAreTheOnesTheManifestNames() {
-        for (carrier in listOf(NFCCardTransport::class.java, SecureMessagingWrapper::class.java)) {
+        val guarded = mapOf(
+            // Both are read and written only under the type's own lock.
+            NFCCardTransport::class.java to setOf("isExchanging"),
+            SecureMessagingWrapper::class.java to setOf("secureMessaging", "isExchanging"),
+        )
+        for ((carrier, allowed) in guarded) {
             val mutable = carrier.declaredFields
                 .filterNot { it.isSynthetic }
                 .filterNot { Modifier.isStatic(it.modifiers) }
                 .filterNot { Modifier.isFinal(it.modifiers) }
-                .filterNot { it.name == "secureMessaging" } // guarded by the lock, at all four sites
+                .map { it.name }
+                .filterNot { it in allowed }
             assertTrue("${carrier.simpleName} grew an unguarded mutable field: $mutable", mutable.isEmpty())
+            // And the guard is real: a lock, and a final one, or the exemption
+            // above is a word rather than a mechanism.
+            val locks = carrier.declaredFields
+                .filter { java.util.concurrent.locks.Lock::class.java.isAssignableFrom(it.type) }
+            assertTrue("${carrier.simpleName} exempts a field but holds no lock", locks.isNotEmpty())
+            assertTrue(
+                "${carrier.simpleName}'s lock must itself be final",
+                locks.all { Modifier.isFinal(it.modifiers) },
+            )
         }
     }
 

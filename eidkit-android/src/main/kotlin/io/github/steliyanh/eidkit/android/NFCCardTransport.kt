@@ -12,6 +12,8 @@ import io.github.steliyanh.eidkit.transport.ResponseAPDU
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.withLock
 
 /**
  * A [CardTransport] over an `IsoDep` the HOST already connected.
@@ -89,12 +91,20 @@ import kotlinx.coroutines.withContext
  * writing it in application code. The argument, in three independently
  * checkable claims:
  *
- *  1. this class adds **no mutable state of its own** — both properties are
- *     `val`, and [capabilities] is an immutable value;
+ *  1. this class adds **no UNGUARDED mutable state** — [link] and [capabilities]
+ *     are `val`, and the one `var`, the exchange flag claim 3 rests on, is read
+ *     and written only under its lock;
  *  2. the tag has **exactly one user from the moment it is wrapped** — the host
  *     receives it, connects, hands it over, and does not read it again;
- *  3. **at most one exchange is in flight**, because `DirectCardConnection`
- *     refuses overlap.
+ *  3. **at most one exchange is in flight, AND THIS CLASS IS WHAT GUARANTEES
+ *     IT.** It used to say `DirectCardConnection` refuses overlap, which is true
+ *     and is not this type's property: this constructor and [transceive] are
+ *     both public, and a host is under no obligation to reach this class through
+ *     that connection. An assertion may not rest on a collaborator the caller can
+ *     decline to use. A second concurrent [transceive] is now refused here with
+ *     [TransportError.SessionAlreadyInProgress] — the same refusal
+ *     `DirectCardConnection` makes, with the same meaning, so a host meets one
+ *     rule and not two.
  *
  * The residual risk is exactly one thing, and it is worth stating to a host: a
  * host that keeps its own reference to the `IsoDep` and uses it alongside an
@@ -120,6 +130,14 @@ public class NFCCardTransport(private val link: NFCLink, timeoutMillis: Int? = n
 
     override val capabilities: CardTransportCapabilities = capabilitiesFor(link)
 
+    private val exchangeLock = ReentrantLock()
+
+    /**
+     * Whether an exchange is in flight. See claim 3 above: this is what makes
+     * that claim a property of this class rather than of its caller's plumbing.
+     */
+    private var isExchanging = false
+
     init {
         if (timeoutMillis != null) {
             require(timeoutMillis > 0) { "a transceive timeout must be positive, not $timeoutMillis" }
@@ -142,9 +160,24 @@ public class NFCCardTransport(private val link: NFCLink, timeoutMillis: Int? = n
      *   bytes to carry a status word.
      * @throws TransportError.ConnectionLost if the card left the field.
      * @throws TransportError.CommunicationFailed for any other link failure.
+     * @throws TransportError.SessionAlreadyInProgress when another exchange is
+     *   already in flight on this transport. A card is a single-session device;
+     *   there is no correct second answer to give a concurrent caller.
      */
-    override suspend fun transceive(command: CommandAPDU): ResponseAPDU =
-        withContext(Dispatchers.IO) { exchange(command) }
+    override suspend fun transceive(command: CommandAPDU): ResponseAPDU {
+        // CLAIMED BEFORE THE DISPATCHER HOP, RELEASED AFTER IT. The lock is
+        // never held across the suspension — only the flag survives it — so
+        // there is nothing here for a coroutine dispatcher to deadlock on.
+        exchangeLock.withLock {
+            if (isExchanging) throw TransportError.SessionAlreadyInProgress
+            isExchanging = true
+        }
+        try {
+            return withContext(Dispatchers.IO) { exchange(command) }
+        } finally {
+            exchangeLock.withLock { isExchanging = false }
+        }
+    }
 
     private fun exchange(command: CommandAPDU): ResponseAPDU {
         // A CHECK THAT CAN RACE, AND IS STILL WORTH MAKING. The card can leave

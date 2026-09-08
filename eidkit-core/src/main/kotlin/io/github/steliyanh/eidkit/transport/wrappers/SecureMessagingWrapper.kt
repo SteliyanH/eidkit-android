@@ -3,6 +3,7 @@
  */
 package io.github.steliyanh.eidkit.transport.wrappers
 
+import io.github.steliyanh.eidkit.core.TransportError
 import io.github.steliyanh.eidkit.protocols.SecureMessaging
 import io.github.steliyanh.eidkit.transport.CardTransport
 import io.github.steliyanh.eidkit.transport.CardTransportWrapper
@@ -32,10 +33,23 @@ import kotlin.concurrent.withLock
  * at all four sites: [install], [remove], [isEstablished] and [transceive].
  * Nothing a caller does can produce a torn read.
  *
- * **Protocol safety rests on the one-operation-at-a-time rule.** The
- * [SecureMessaging] it holds is a stateful cipher whose send-sequence counter
- * advances on every protect and every unprotect. It is never re-entered because
- * `DirectCardConnection` refuses a second concurrent `withTransport`.
+ * **PROTOCOL SAFETY RESTS ON THIS FILE NOW, AND IT USED TO REST ON ANOTHER
+ * TYPE.** It said the send-sequence counter was well defined because
+ * `DirectCardConnection` refuses a second concurrent `withTransport`. That is
+ * true, and it is not this class's property: [transceive] and this constructor
+ * are both public, and a host is under no obligation to reach this wrapper
+ * through that connection. Two overlapping calls then advance one counter from
+ * two threads — on this platform an unsynchronised read-modify-write of a field
+ * the JMM makes no promise about, and a channel that emits SSC n+1 and n+2 in an
+ * order nobody chose.
+ *
+ * So the refusal lives HERE: the session is CLAIMED for the duration of the
+ * exchange and a second concurrent [transceive] is refused with
+ * [TransportError.SessionAlreadyInProgress] — the same refusal
+ * `DirectCardConnection` already makes, with the same meaning, moved to the type
+ * that needs it. Queueing was the alternative and is worse: it would ACCEPT two
+ * commands in an order nobody chose, which is the thing that breaks a card,
+ * with a lock around it.
  *
  * ## WHY `SecureMessaging` ITSELF MUST NOT CLAIM TO BE SHAREABLE
  *
@@ -52,6 +66,12 @@ public class SecureMessagingWrapper(override val base: CardTransport) : CardTran
     private val lock = ReentrantLock()
     private var secureMessaging: SecureMessaging? = null
 
+    /**
+     * Whether an exchange is in flight. NOT a convenience: it is the whole of
+     * what makes the claim above true rather than hopeful.
+     */
+    private var isExchanging = false
+
     public val isEstablished: Boolean get() = lock.withLock { secureMessaging != null }
 
     /** Installs the session that PACE produced. Replacing an installed one is legal. */
@@ -65,20 +85,18 @@ public class SecureMessagingWrapper(override val base: CardTransport) : CardTran
      * Protects the command, sends it, and unprotects the answer — or passes both
      * through untouched while no session is installed.
      *
-     * ## THE SESSION IS CLAIMED ONCE, UNDER THE LOCK, AND USED OUTSIDE IT
+     * ## THE EXCHANGE IS CLAIMED AND THE SESSION READ AS ONE STEP
      *
-     * The read and the exchange cannot both be inside [lock]: `transceive` is a
-     * suspending call that waits on a card, and holding a `ReentrantLock` across
-     * a suspension point is how a coroutine dispatcher deadlocks. So the
-     * reference is claimed in one guarded step and the protect/send/unprotect
-     * runs against THAT reference.
+     * The read and the exchange cannot both be inside [lock]: `transceive`
+     * suspends waiting on a card, and holding a `ReentrantLock` across a
+     * suspension point is how a coroutine dispatcher deadlocks. So exclusion is
+     * a FLAG taken under the lock and released under it, which achieves what
+     * holding it would and costs nothing — and the protect/send/unprotect then
+     * runs against a reference no other caller can be using.
      *
-     * **That is memory safety, and the protocol safety rests on the layer above**
-     * (docs/API-NAMES.md §1.1). A concurrent [remove] during an exchange cannot
-     * tear a read here, but two overlapping exchanges would still advance one
-     * counter in an order nobody chose. They cannot happen, because
-     * `DirectCardConnection` refuses a second concurrent `withTransport`, and
-     * that refusal — not this lock — is what makes the counter well-defined.
+     * The pass-through path is claimed too, deliberately. Before PACE there is
+     * no counter to break, but there is still one card and one link, and a rule
+     * that applies only sometimes is one a caller cannot reason about.
      *
      * ## AN UNPROTECTED COMMAND IS NOT AN ERROR HERE
      *
@@ -89,9 +107,22 @@ public class SecureMessagingWrapper(override val base: CardTransport) : CardTran
      *
      * @throws io.github.steliyanh.eidkit.core.CardError from the protection and the
      *   verification, and `TransportError` from the link and the codec.
+     * @throws TransportError.SessionAlreadyInProgress when another exchange is
+     *   in flight on this wrapper. A card is a single-session device and the
+     *   counter is a single sequence; there is no correct second answer to give
+     *   a concurrent caller, so it is refused rather than queued.
      */
     override suspend fun transceive(command: CommandAPDU): ResponseAPDU {
-        val session = lock.withLock { secureMessaging } ?: return base.transceive(command)
-        return session.unprotect(base.transceive(session.protect(command)))
+        val session = lock.withLock {
+            if (isExchanging) throw TransportError.SessionAlreadyInProgress
+            isExchanging = true
+            secureMessaging
+        }
+        try {
+            if (session == null) return base.transceive(command)
+            return session.unprotect(base.transceive(session.protect(command)))
+        } finally {
+            lock.withLock { isExchanging = false }
+        }
     }
 }

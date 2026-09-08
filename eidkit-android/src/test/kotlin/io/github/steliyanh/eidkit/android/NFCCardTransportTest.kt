@@ -6,6 +6,8 @@ package io.github.steliyanh.eidkit.android
 import io.github.steliyanh.eidkit.core.TransportError
 import io.github.steliyanh.eidkit.transport.CommandAPDU
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -16,6 +18,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.IOException
 import java.lang.reflect.Modifier
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * `NFCCardTransport`, entirely above the seam.
@@ -297,17 +301,87 @@ class NFCCardTransportTest {
 
     /**
      * Claim 1 of the three the `@unchecked`-equivalent assertion rests on: this
-     * class adds NO MUTABLE STATE OF ITS OWN. Stated in the KDoc, and asserted
+     * class adds NO UNGUARDED MUTABLE STATE. Stated in the KDoc, and asserted
      * here rather than trusted, because a `var` added later would silently make
      * the argument false.
+     *
+     * THE CLAIM USED TO BE "NO MUTABLE STATE AT ALL" AND THIS TEST ENFORCED IT
+     * EXACTLY, which is why the exclusion that makes claim 3 true had to come
+     * through here and say what it is. There is one `var` and its name is
+     * pinned: any OTHER one still fails, which is the whole value of the test.
      */
     @Test
-    fun theTransportAddsNoMutableStateOfItsOwn() {
+    fun theTransportAddsNoUnguardedMutableState() {
         val mutable = NFCCardTransport::class.java.declaredFields
             .filterNot { it.isSynthetic }
             .filterNot { Modifier.isStatic(it.modifiers) }
             .filterNot { Modifier.isFinal(it.modifiers) }
-        assertTrue("NFCCardTransport grew a mutable field: $mutable", mutable.isEmpty())
+            .map { it.name }
+        assertEquals(
+            "NFCCardTransport grew a mutable field beyond the guarded exchange flag",
+            listOf("isExchanging"),
+            mutable,
+        )
+        val guard = NFCCardTransport::class.java.declaredFields.single { it.name == "exchangeLock" }
+        assertTrue("the exchange flag's lock must itself be final", Modifier.isFinal(guard.modifiers))
+    }
+
+    // ── §1.1, claim 3 — and it is this class's property now ───────────────
+
+    /**
+     * TWO OVERLAPPING EXCHANGES ARE REFUSED, AND THE REFUSAL IS THIS CLASS'S.
+     *
+     * Claim 3 used to read "at most one exchange is in flight, because
+     * `DirectCardConnection` refuses overlap" — true, and a property of a type
+     * a host is under no obligation to use. This constructor and `transceive`
+     * are both public. Against the previous commit the second call reaches the
+     * link and returns a response, and this test fails on the missing failure.
+     */
+    @Test
+    fun aSecondOverlappingExchangeIsRefused() {
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val calls = AtomicInteger(0)
+        // ONLY THE FIRST EXCHANGE BLOCKS. If every one did, a transport that
+        // WRONGLY accepted the second would leave this test waiting forever, and
+        // a hanging test proves nothing about what it was written to catch.
+        val link = FakeNFCLink(answer = { command ->
+            if (calls.incrementAndGet() == 1) {
+                entered.countDown()
+                release.await()
+            }
+            FakeNFCLink.echoOf(command)
+        })
+        val transport = NFCCardTransport(link)
+
+        runBlocking {
+            val held = launch(Dispatchers.IO) { runCatching { transport.transceive(command()) } }
+            try {
+                entered.await()
+                val failure = runCatching { transport.transceive(command()) }.exceptionOrNull()
+                assertEquals(TransportError.SessionAlreadyInProgress, failure)
+                assertEquals("the refused command never reached the link", 1, calls.get())
+            } finally {
+                // IN A `finally`, AND NOT AS THE NEXT LINE. `release` is a
+                // blocking latch that no coroutine cancellation can interrupt,
+                // so a failed assertion above would leave the held exchange
+                // waiting for ever and turn a clean red test into a hung suite.
+                release.countDown()
+            }
+            held.join()
+        }
+    }
+
+    /** And the exclusion is an EXCLUSION, not a latch: the next one is accepted. */
+    @Test
+    fun theExclusionIsReleasedWhenTheExchangeEnds() {
+        val link = FakeNFCLink()
+        val transport = NFCCardTransport(link)
+        runBlocking {
+            transport.transceive(command())
+            transport.transceive(command())
+        }
+        assertEquals(2, link.received.size)
     }
 
     private fun failureOf(body: suspend () -> Unit): Throwable = try {

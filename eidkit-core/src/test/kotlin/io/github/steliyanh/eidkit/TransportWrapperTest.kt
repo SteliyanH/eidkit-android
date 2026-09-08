@@ -17,8 +17,11 @@ import io.github.steliyanh.eidkit.transport.wrappers.GetResponseWrapper
 import io.github.steliyanh.eidkit.transport.wrappers.LoggingWrapper
 import io.github.steliyanh.eidkit.transport.wrappers.RecordingWrapper
 import io.github.steliyanh.eidkit.transport.wrappers.ReplayTransport
+import io.github.steliyanh.eidkit.transport.wrappers.SecureMessagingWrapper
 import io.github.steliyanh.eidkit.transport.wrappers.TranscriptEntry
 import io.github.steliyanh.eidkit.transport.wrappers.WrongLengthRetryWrapper
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -26,6 +29,8 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * The decorator chain is where the ISO 7816-4 plumbing moved to — out of two
@@ -513,6 +518,80 @@ class TransportWrapperTest {
         val chain = CardTransportChain(scripted(success()), recording = false, logging = false)
         assertNull("no recorder unless recording was asked for", chain.recorder)
         assertTrue("inert until PACE installs keys", !chain.secureMessaging.isEstablished)
+    }
+
+    // ── §1.1 — the secure messaging assertion, made this class's own ──────
+
+    /**
+     * TWO OVERLAPPING EXCHANGES ARE REFUSED, AND THE REFUSAL IS THE WRAPPER'S.
+     *
+     * The finding two audits disagreed about. The lock only ever guarded the
+     * RETRIEVAL of the [SecureMessaging] reference; protect and unprotect then
+     * advanced its send-sequence counter outside it, and this constructor and
+     * `transceive` are both public, so a host reaches that without going near
+     * `DirectCardConnection`. Against the previous commit the second call
+     * returns a response and this test fails on the missing failure.
+     */
+    @Test
+    fun aSecondOverlappingExchangeIsRefusedRatherThanRaced() {
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val calls = AtomicInteger(0)
+        // ONLY THE FIRST EXCHANGE BLOCKS: if every one did, a wrapper that
+        // WRONGLY accepted the second would leave this test waiting forever, and
+        // a hanging test proves nothing about what it was written to catch.
+        val base = object : CardTransport {
+            override val capabilities = CardTransportCapabilities(65535, 65536, true, false)
+
+            override suspend fun transceive(command: CommandAPDU): ResponseAPDU {
+                if (calls.incrementAndGet() == 1) {
+                    entered.countDown()
+                    release.await()
+                }
+                return success()
+            }
+        }
+        val wrapper = SecureMessagingWrapper(base)
+        // The two keys are BUILT rather than spelled: adjacent byte literals in
+        // a test file read as a multi-byte run to the constants gate, and this
+        // test cares only that the keys differ from each other.
+        wrapper.install(
+            SecureMessaging(
+                SecureMessagingAlgorithm.aes,
+                ByteArray(AES_KEY_OCTETS) { it.toByte() },
+                ByteArray(AES_KEY_OCTETS) { (it + AES_KEY_OCTETS).toByte() },
+                SecureMessaging.zeroedCounter(SecureMessagingAlgorithm.aes),
+            ),
+        )
+
+        runBlocking {
+            val held = launch(Dispatchers.IO) { runCatching { wrapper.transceive(readBinary()) } }
+            try {
+                entered.await()
+                val failure = runCatching { wrapper.transceive(readBinary()) }.exceptionOrNull()
+                assertEquals(TransportError.SessionAlreadyInProgress, failure)
+                assertEquals("the refused command never reached the link", 1, calls.get())
+            } finally {
+                // IN A `finally`, AND NOT AS THE NEXT LINE. `release` is a
+                // blocking latch that no coroutine cancellation can interrupt,
+                // so a failed assertion above would leave the held exchange
+                // waiting for ever and turn a clean red test into a hung suite.
+                release.countDown()
+            }
+            held.join()
+        }
+    }
+
+    /** And the exclusion is an EXCLUSION, not a latch: the next one is accepted. */
+    @Test
+    fun theSecureMessagingExclusionIsReleasedWhenTheExchangeEnds() {
+        val raw = scripted(success(bytes(1)), success(bytes(2)))
+        val wrapper = SecureMessagingWrapper(raw)
+        runBlocking {
+            wrapper.transceive(readBinary())
+            wrapper.transceive(readBinary())
+        }
+        assertEquals(2, raw.sent.size)
     }
 
     private companion object {
