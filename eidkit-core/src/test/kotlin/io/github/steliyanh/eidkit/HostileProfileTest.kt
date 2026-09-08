@@ -117,6 +117,39 @@ class HostileProfileTest {
         assertTrue(profile.operation("unblockCard").steps.any { it.kind.writesToCard })
     }
 
+    /**
+     * **THE TIER AN OPERATION BELONGS TO IS A LIST, AND A LIST IS AN INSTRUMENT
+     * STANDING FOR AN OUTCOME. THIS IS WHAT PINS IT.**
+     *
+     * [StandardOperation.libraryVouchesNothingIsWritten] is two names, written
+     * out. The outcome it stands for is "every operation this library RUNS FOR A
+     * CALLER while saying it does not write is checked" — and nothing connected
+     * the two. A sixth standard operation, with a convenience method and no
+     * `beforeWriting`, would simply not be in the list, and the refusal would not
+     * cover it. That is the same shape as the defect this whole file exists to
+     * answer: `checkSessionEstablishmentWritesNothing` inspected exactly one key.
+     *
+     * So the five standard operations are partitioned here, each into the tier
+     * that names it, and the partition must be TOTAL. Add a sixth and this test
+     * fails until somebody says which tier it is in — which is the decision that
+     * was being made silently by omission.
+     */
+    @Test
+    fun everyStandardOperationIsInExactlyOneTier() {
+        // The preamble, held to the stricter rule and named separately at the check.
+        val preamble = listOf(StandardOperation.establishSession)
+        // Run for a caller, stated not to write, refused if they contain one.
+        val vouched = StandardOperation.libraryVouchesNothingIsWritten
+        // Exist in order to write, have carried the seam from the start, and this
+        // library never claimed otherwise about them.
+        val writeByDesign = listOf("changePin", "unblockCard")
+
+        assertEquals(StandardOperation.all.toSet(), (preamble + vouched + writeByDesign).toSet())
+        assertEquals(StandardOperation.all.size, preamble.size + vouched.size + writeByDesign.size)
+        assertTrue(preamble.none { it in vouched })
+        assertTrue(vouched.none { it in writeByDesign })
+    }
+
     // ── 2. The preamble that passes the old check and still mutates ──────
 
     /**
