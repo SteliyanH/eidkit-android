@@ -34,8 +34,25 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - name: analyze
         run: ./gradlew analyze
+      # A MARKER IS TOUCHED BEFORE THE TESTS RUN, and it is load-bearing rather
+      # than tidy. Gradle leaves the XML from a previous run in place when it
+      # skips a task as UP-TO-DATE, so a count taken afterwards can be a count
+      # of a run that did not happen. tools/verify-test-counts.sh refuses to
+      # read any result file older than this marker.
       - name: tests
-        run: ./gradlew test
+        run: |
+          touch "${RUNNER_TEMP:-/tmp}/eidkit-test-run-marker"
+          ./gradlew test
+      # THE EXIT CODE OF `./gradlew test` CANNOT SEE THIS, WHICH IS WHY THIS
+      # STEP EXISTS. Gradle exits 0 as long as every test THAT RAN passed. A
+      # filter, a misconfigured source set, a module that stopped being included
+      # or a task skipped as up-to-date means a fraction of the suite is
+      # discovered, that fraction passes, and the job is green. This is the
+      # project's own defect 6 -- the iOS twin has had tools/verify-test-counts.sh
+      # against exactly this since the day it was found, and this side had
+      # nothing. A missing test task is a hard failure here, never a zero.
+      - name: verify the whole suite actually ran
+        run: tools/verify-test-counts.sh --newer-than "${RUNNER_TEMP:-/tmp}/eidkit-test-run-marker"
       - name: build
         run: ./gradlew assemble
       - if: always()
