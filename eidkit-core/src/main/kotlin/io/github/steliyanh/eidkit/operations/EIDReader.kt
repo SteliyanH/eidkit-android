@@ -1,0 +1,223 @@
+/*
+ * SPDX-License-Identifier: MIT
+ */
+package io.github.steliyanh.eidkit.operations
+
+import io.github.steliyanh.eidkit.profile.CardKeyType
+import io.github.steliyanh.eidkit.profile.CardProfile
+import io.github.steliyanh.eidkit.profile.OperationContext
+import io.github.steliyanh.eidkit.profile.ProfileError
+import io.github.steliyanh.eidkit.profile.RuntimeValue
+import io.github.steliyanh.eidkit.profile.StepInterpreter
+import io.github.steliyanh.eidkit.session.CardConnection
+import io.github.steliyanh.eidkit.session.CardSession
+import io.github.steliyanh.eidkit.session.CardSessionStatus
+import java.util.Base64
+
+/**
+ * What `signChallenge` returns.
+ *
+ * IT CARRIES DER BYTES, NOT PARSED CERTIFICATES, and deliberately: the
+ * operations layer returns what the card gave it. A host that wants fields hands
+ * those bytes to `CardCertificate`.
+ *
+ * THREAD SAFETY: safe to publish; arrays are copied in and out.
+ */
+public class SignedChallenge(signature: ByteArray, certificate: ByteArray, certificateChain: List<ByteArray>) {
+    private val signatureStorage = signature.copyOf()
+    private val certificateStorage = certificate.copyOf()
+    private val chainStorage = certificateChain.map { it.copyOf() }
+
+    public val signature: ByteArray get() = signatureStorage.copyOf()
+    public val certificate: ByteArray get() = certificateStorage.copyOf()
+    public val certificateChain: List<ByteArray> get() = chainStorage.map { it.copyOf() }
+
+    public val signatureBase64: String get() = Base64.getEncoder().encodeToString(signatureStorage)
+    public val certificateBase64: String get() = Base64.getEncoder().encodeToString(certificateStorage)
+    public val certificateChainBase64: List<String>
+        get() = chainStorage.map { Base64.getEncoder().encodeToString(it) }
+}
+
+/** What `readCertificateChain` returns. DER bytes, for the reason above. */
+public class CertificateChain(certificate: ByteArray, chain: List<ByteArray>) {
+    private val certificateStorage = certificate.copyOf()
+    private val chainStorage = chain.map { it.copyOf() }
+
+    public val certificate: ByteArray get() = certificateStorage.copyOf()
+    public val chain: List<ByteArray> get() = chainStorage.map { it.copyOf() }
+
+    public val certificateBase64: String get() = Base64.getEncoder().encodeToString(certificateStorage)
+    public val chainBase64: List<String> get() = chainStorage.map { Base64.getEncoder().encodeToString(it) }
+}
+
+/**
+ * Layer 4. The public API.
+ *
+ * Each operation is a NAMED STEP-LIST IN THE PROFILE, executed by the
+ * interpreter. The methods below are conveniences over [run] that name the
+ * standard operations and give their inputs names.
+ *
+ * ```kotlin
+ * val transport = NFCCardTransport(isoDep)          // the host's own IsoDep
+ * val reader = EIDReader(profile, DirectCardConnection(transport))
+ * ```
+ *
+ * Only the transport's construction differs from iOS.
+ *
+ * ## IT CAN THROW THREE TYPES, AND THAT IS DELIBERATE
+ *
+ * `CardError`, `TransportError` AND `ProfileError`. **A host catching only
+ * `CardError` will miss the other two.** That is a known and accepted limitation
+ * of this revision, not an oversight (docs/API-NAMES.md §3.1): making it one
+ * type means rewrapping a `TransportError` as `CardError.Transport(...)`, which
+ * changes the value callers already catch.
+ *
+ * **This platform must make the SAME decision and document it the same way.** If
+ * one platform quietly normalises to a single error type and the other does not,
+ * a host written against one will silently mishandle failures on the other —
+ * which is precisely the class of divergence this library exists to delete. If
+ * this is ever changed, it changes on both platforms, in the same review, with a
+ * major version.
+ *
+ * ## THREAD SAFETY (docs/API-NAMES.md §1.1)
+ *
+ * Safe to publish, with nothing asserted. This is the object a host stores in a
+ * ViewModel and calls from a coroutine. Every property is a `val` of a type that
+ * is itself publishable.
+ *
+ * @param recordTranscripts capture logical exchanges. A transcript from a real
+ *   card must never be committed to this repository.
+ */
+public class EIDReader(
+    public val profile: CardProfile,
+    private val connection: CardConnection,
+    private val recordTranscripts: Boolean = false,
+) {
+    /**
+     * Signs [challenge] with the card's signing key.
+     *
+     * @param challenge the challenge text. It is hashed with the digest the
+     *   negotiated PACE cipher implies, then signed.
+     * @param can the card access number, where the card requires one before the
+     *   PIN. The two PACE runs CHAIN: the second travels inside the first.
+     * @param keyType HAS NO DEFAULT. The iOS predecessor hard-coded `.rsa` at
+     *   both call sites, so a card shipping EC keys would have broken silently
+     *   (`EIDREADER_LIBRARY_ARCHITECTURE.md` §2.4 row 9).
+     */
+    public suspend fun signChallenge(
+        challenge: String,
+        pin: String,
+        can: String?,
+        keyType: CardKeyType,
+    ): SignedChallenge {
+        val context = OperationContext(
+            keyType,
+            mapOf(
+                ContextKey.pin to RuntimeValue.Text(pin),
+                ContextKey.challenge to RuntimeValue.Text(challenge),
+            ),
+        )
+        can?.let { context[ContextKey.can] = RuntimeValue.Text(it) }
+        run(StandardOperation.signChallenge, context)
+
+        val signature = context[ContextKey.signedChallenge]?.bytesValue
+            ?: throw ProfileError.UnresolvedVariable(ContextKey.signedChallenge)
+        return SignedChallenge(
+            signature = signature,
+            certificate = context[ContextKey.certificate]?.bytesValue ?: ByteArray(0),
+            certificateChain = context[ContextKey.certificateChain]?.groupsValue.orEmpty(),
+        )
+    }
+
+    /** Changes the card's PIN. */
+    public suspend fun changePin(oldPin: String, newPin: String, can: String? = null) {
+        val context = OperationContext(
+            CardKeyType.rsa,
+            mapOf(
+                ContextKey.pin to RuntimeValue.Text(oldPin),
+                ContextKey.newPin to RuntimeValue.Text(newPin),
+            ),
+        )
+        can?.let { context[ContextKey.can] = RuntimeValue.Text(it) }
+        run(StandardOperation.changePin, context)
+    }
+
+    /**
+     * Resets a blocked PIN using the PUK.
+     *
+     * @param newPin HAS NO DEFAULT, AND IS THE CALLER'S. The iOS predecessor
+     *   wrote a fixed literal into the card here
+     *   (`EIDREADER_LIBRARY_ARCHITECTURE.md` §2.4 row 8), so every unblocked card
+     *   in the field ended up with the same PIN; the Android predecessor had no
+     *   unblock at all.
+     */
+    public suspend fun unblockCard(puk: String, newPin: String, can: String) {
+        run(
+            StandardOperation.unblockCard,
+            OperationContext(
+                CardKeyType.rsa,
+                mapOf(
+                    ContextKey.puk to RuntimeValue.Text(puk),
+                    ContextKey.newPin to RuntimeValue.Text(newPin),
+                    ContextKey.can to RuntimeValue.Text(can),
+                ),
+            ),
+        )
+    }
+
+    /** Reads the citizen certificate and its chain. */
+    public suspend fun readCertificateChain(pin: String, can: String? = null): CertificateChain {
+        val context = OperationContext(CardKeyType.rsa, mapOf(ContextKey.pin to RuntimeValue.Text(pin)))
+        can?.let { context[ContextKey.can] = RuntimeValue.Text(it) }
+        run(StandardOperation.readCertificateChain, context)
+
+        val certificate = context[ContextKey.certificate]?.bytesValue
+            ?: throw ProfileError.UnresolvedVariable(ContextKey.certificate)
+        return CertificateChain(certificate, context[ContextKey.certificateChain]?.groupsValue.orEmpty())
+    }
+
+    /**
+     * Runs any operation the profile defines, including ones this library has
+     * never heard of. The four convenience methods above are this with a name.
+     *
+     * ## EVERY OPERATION HAS THE SAME SHAPE, AND `establishSession` IS PART OF IT
+     *
+     * Connect, run the profile's `establishSession`, run the named operation,
+     * read the results out of the context. The card-specific part of each is
+     * entirely in the profile.
+     *
+     * ## BOTH OPERATIONS ARE LOOKED UP BEFORE THE CARD IS TOUCHED
+     *
+     * A profile that cannot do this at all — because it is the shipped empty
+     * template, or because somebody deleted the operation — fails HERE, with the
+     * name that is missing, rather than with a card held against the phone.
+     *
+     * ## THE STATUS IS REPORTED TWICE, AND NEITHER SAYS WHETHER THE CARD IS
+     * WRITTEN TO
+     *
+     * `EstablishingSecureChannel` before PACE and `Running(operation)` after it.
+     * **The library cannot know whether a profile-defined operation writes** —
+     * operations are named by the profile, which the host supplies and may define
+     * freely — so the operation is NAMED rather than categorised, and there is no
+     * `writingCard` case on either platform.
+     *
+     * @throws io.github.steliyanh.eidkit.core.CardError from the card.
+     * @throws io.github.steliyanh.eidkit.core.TransportError from the link, UNCHANGED.
+     * @throws io.github.steliyanh.eidkit.profile.ProfileError from the profile.
+     */
+    public suspend fun run(operationNamed: String, context: OperationContext) {
+        profile.operation(StandardOperation.establishSession)
+        profile.operation(operationNamed)
+
+        connection.withTransport { transport ->
+            val session = CardSession(profile, transport, recording = recordTranscripts)
+            val interpreter = StepInterpreter(session)
+            StandardNativeOperations.register(interpreter)
+
+            connection.report(CardSessionStatus.EstablishingSecureChannel)
+            interpreter.run(StandardOperation.establishSession, context)
+            connection.report(CardSessionStatus.Running(operationNamed))
+            interpreter.run(operationNamed, context)
+        }
+    }
+}

@@ -31,13 +31,13 @@
 # cases where no marker is possible or where the marker would be wrong.
 
 keyReferenceBinding|Schema/card-profile.schema.json|BE|Two hex-looking characters inside the English word "byte" in a prose description of the reference syntax. Not a value; there is no value on that line. The schema has a stricter control of its own — SharedArtefactParityTest pins its SHA-256 against the eidkit-ios copy, so any edit fails the build.
-keyReferenceBinding|eidkit-core/src/test/kotlin/io/github/eidkit/MirroredNamesTest.kt|EC|The wire string "ec" — the NAME of a key TYPE, which is quoted two-character hex by coincidence. CardKeyType deliberately carries no reference byte at all; the test on that line asserts exactly that.
-unexplainedByteRun|eidkit-core/src/test/kotlin/io/github/eidkit/SharedArtefactParityTest.kt|7635D5E80BBC57409833C8AFB98BE0086E1ABE8272320E222E287A4BB37C2839|SHA-256 of Schema/card-profile.schema.json, taken from eidkit-ios. A 32-byte digest, not a card constant; it is the anti-drift control for a shared artefact.
-unexplainedByteRun|eidkit-core/src/test/kotlin/io/github/eidkit/SharedArtefactParityTest.kt|D30DD79FC65F97FC9FB70AB39BE2E42F1B7C00C776F42C62824A78C3B09D03BC|SHA-256 of the shipped empty template profile, taken from eidkit-ios. Same reason.
+keyReferenceBinding|eidkit-core/src/test/kotlin/io/github/steliyanh/eidkit/MirroredNamesTest.kt|EC|The wire string "ec" — the NAME of a key TYPE, which is quoted two-character hex by coincidence. CardKeyType deliberately carries no reference byte at all; the test on that line asserts exactly that.
+unexplainedByteRun|eidkit-core/src/test/kotlin/io/github/steliyanh/eidkit/SharedArtefactParityTest.kt|012BC488A702058675E528614EB1644419CCC3B94B8FCD47217238A535A46B17|SHA-256 of Schema/card-profile.schema.json, taken from eidkit-ios. A 32-byte digest, not a card constant; it is the anti-drift control for a shared artefact.
+unexplainedByteRun|eidkit-core/src/test/kotlin/io/github/steliyanh/eidkit/SharedArtefactParityTest.kt|8650CB15EF3DD1F1E9DC025234E476985FA226F41279EBCC39C9C2CC7BE7C251|SHA-256 of the shipped empty template profile, taken from eidkit-ios. Same reason.
 
 # ── The profile fixture ───────────────────────────────────────────────────
 # Six. Every one of them is a value INVENTED for
-# eidkit-core/src/test/kotlin/io/github/eidkit/TestSupport.kt, in a profile for
+# eidkit-core/src/test/kotlin/io/github/steliyanh/eidkit/TestSupport.kt, in a profile for
 # a card that does not exist, and none appears anywhere else in this
 # repository. They are here rather than behind a `spec-cite` marker because a
 # citation must name a published clause and these cite nothing — they are made
@@ -51,12 +51,12 @@ unexplainedByteRun|eidkit-core/src/test/kotlin/io/github/eidkit/SharedArtefactPa
 # else, so that this list stays short enough to read. A seventh entry appearing
 # here is a question to ask, not a line to add.
 
-unexplainedByteRun|eidkit-core/src/test/kotlin/io/github/eidkit/TestSupport.kt|FA11|An invented two-byte file identifier in the fictional example profile. It exists so the loader's hexadecimal parsing is exercised on more than one byte; no card is known to use it and nothing outside that fixture refers to it.
-unexplainedByteRun|eidkit-core/src/test/kotlin/io/github/eidkit/TestSupport.kt|6F01|An invented status word that the fictional profile gives a name of its own, proving the profile-defined mapping mechanism works. The MECHANISM is the library's; the meaning is the profile's, and this one belongs to no card.
-keyReferenceBinding|eidkit-core/src/test/kotlin/io/github/eidkit/TestSupport.kt|06F1|The fictional profile's first credential: an invented reference F1 and a length of 6. The rule fires because the line binds a keyRef to a byte, which is exactly what a credential entry does and exactly what the fixture is testing the parsing of.
-keyReferenceBinding|eidkit-core/src/test/kotlin/io/github/eidkit/TestSupport.kt|06F2|The fictional profile's second credential: invented reference F2, length 6. Same reason as the entry above.
-keyReferenceBinding|eidkit-core/src/test/kotlin/io/github/eidkit/TestSupport.kt|08F3|The fictional profile's third credential: invented reference F3, length 8. Same reason as the entry above.
-keyReferenceBinding|eidkit-core/src/test/kotlin/io/github/eidkit/TestSupport.kt|2941A1|The fictional profile's MSE step: invented parameters 41 and A1 beside a keyRef that is a REFERENCE rather than a value, written as $keys.signing.ref. The step names no byte of its own; the two parameters are what the rule saw.
+unexplainedByteRun|eidkit-core/src/test/kotlin/io/github/steliyanh/eidkit/TestSupport.kt|FA11|An invented two-byte file identifier in the fictional example profile. It exists so the loader's hexadecimal parsing is exercised on more than one byte; no card is known to use it and nothing outside that fixture refers to it.
+unexplainedByteRun|eidkit-core/src/test/kotlin/io/github/steliyanh/eidkit/TestSupport.kt|6F01|An invented status word that the fictional profile gives a name of its own, proving the profile-defined mapping mechanism works. The MECHANISM is the library's; the meaning is the profile's, and this one belongs to no card.
+keyReferenceBinding|eidkit-core/src/test/kotlin/io/github/steliyanh/eidkit/TestSupport.kt|06F1|The fictional profile's first credential: an invented reference F1 and a length of 6. The rule fires because the line binds a keyRef to a byte, which is exactly what a credential entry does and exactly what the fixture is testing the parsing of.
+keyReferenceBinding|eidkit-core/src/test/kotlin/io/github/steliyanh/eidkit/TestSupport.kt|06F2|The fictional profile's second credential: invented reference F2, length 6. Same reason as the entry above.
+keyReferenceBinding|eidkit-core/src/test/kotlin/io/github/steliyanh/eidkit/TestSupport.kt|08F3|The fictional profile's third credential: invented reference F3, length 8. Same reason as the entry above.
+keyReferenceBinding|eidkit-core/src/test/kotlin/io/github/steliyanh/eidkit/TestSupport.kt|2941A1|The fictional profile's MSE step: invented parameters 41 and A1 beside a keyRef that is a REFERENCE rather than a value, written as $keys.signing.ref. The step names no byte of its own; the two parameters are what the rule saw.
 
 # ── The key TYPE name, which is two hex characters by coincidence ─────────
 # Same finding as the MirroredNamesTest entry above, in the two suites that
@@ -64,8 +64,8 @@ keyReferenceBinding|eidkit-core/src/test/kotlin/io/github/eidkit/TestSupport.kt|
 # of a key type, carrying no reference byte at all, which is the property
 # MirroredNamesTest.cardKeyTypeCarriesNoByteValue asserts. The rule fires
 # because the line mentions a key type and "ec" reads as a byte.
-keyReferenceBinding|eidkit-core/src/test/kotlin/io/github/eidkit/InterpreterTest.kt|EC|The wire string "ec" — the NAME of a key TYPE, which is two-character hex by coincidence. The tests on those lines assert that the REFERENCE comes from the profile and the SLOT from the caller, which is the opposite of a compiled-in key reference.
-keyReferenceBinding|eidkit-core/src/test/kotlin/io/github/eidkit/ProfileLoaderTest.kt|EC|The wire string "ec" — the NAME of a key TYPE, as above. The lines that match are asserting which key slots a fictional profile declares.
+keyReferenceBinding|eidkit-core/src/test/kotlin/io/github/steliyanh/eidkit/InterpreterTest.kt|EC|The wire string "ec" — the NAME of a key TYPE, which is two-character hex by coincidence. The tests on those lines assert that the REFERENCE comes from the profile and the SLOT from the caller, which is the opposite of a compiled-in key reference.
+keyReferenceBinding|eidkit-core/src/test/kotlin/io/github/steliyanh/eidkit/ProfileLoaderTest.kt|EC|The wire string "ec" — the NAME of a key TYPE, as above. The lines that match are asserting which key slots a fictional profile declares.
 
 # ── The specification corpus, and the two things pinning it needs ─────────
 # `Fixtures/spec-known-answer-vectors.json` is a SHARED ARTEFACT held
@@ -81,5 +81,68 @@ keyReferenceBinding|eidkit-core/src/test/kotlin/io/github/eidkit/ProfileLoaderTe
 # The two entries below are about the TEST that does the pinning, not about the
 # corpus.
 
+unexplainedByteRun|eidkit-core/src/test/kotlin/io/github/steliyanh/eidkit/SpecVectorCorpusTest.kt|3DD6E6CB8F484538D0191C9B1727243AD9487CE36F7553274AD6768CEBA1B462|SHA-256 of Fixtures/spec-known-answer-vectors.json, taken from eidkit-ios. A 32-byte digest, not a card constant; it is the anti-drift control that holds the two platforms to identical known-answer vectors. Same reason as the two schema and template digests above.
+keyReferenceBinding|eidkit-core/src/test/kotlin/io/github/steliyanh/eidkit/SpecVectorCorpusTest.kt|02|The corpus GROUP NAME "paceKeyAgreement" beside its vector count of 2. The rule fires because "paceKey" matches its key-reference pattern; there is no key reference on that line and there is none anywhere in the corpus, which is entirely published RFC, NIST, ICAO and TR-03110 test vectors. Same shape as the CardKeyType "ec" entries above: a NAME that happens to match, not a value.
+
+# ── History entries: the pre-rename package path ──────────────────────────
+#
+# WHY THESE EXIST, AND WHY THEY ARE NOT A WEAKENING.
+#
+# This gate scans every commit reachable from any ref, not just the working
+# tree. On 2026-09-08 the Kotlin package moved from `io.github.eidkit` to
+# `io.github.steliyanh.eidkit` — the `eidkit` GitHub organisation the old
+# coordinates named is not owned, so the namespace was unprovable at publication
+# (docs/API-NAMES.md, and the coordinates convention in war-council.yaml). The
+# directories moved with `git mv`, so every commit before that rename still
+# presents these files at `.../io/github/eidkit/...`.
+#
+# A path here is matched EXACTLY and never as a prefix. That is the property
+# that makes this allowlist an allowlist, and it is also why a rename cannot be
+# absorbed by editing the existing entries: rewrite them to the new path and the
+# historical records they were written for are silently unanswered — which is
+# precisely how this gate failed on the first run after the rename, naming all
+# thirteen. The fix is a SECOND entry per case, naming the OLD path explicitly,
+# never a prefix match and never a wildcard.
+#
+# Each entry below is the exact counterpart of one above it: same rule, same
+# value, same justification, pre-rename path. THE TWO SHARED-ARTEFACT DIGESTS
+# ARE DELIBERATELY THE OLD ONES — the schema's and the template's `$id` host
+# moved to `raw.githubusercontent.com/SteliyanH/` in that same review, so their
+# contents changed and their SHA-256s changed with them. History holds the old
+# bytes at the old path; the tree holds the new bytes at the new path. Both are
+# named, separately, and neither entry answers for the other.
+#
+# HISTORY IS NOT REWRITTEN TO REMOVE THESE. The gate says so itself, and these
+# values are invented fixtures and digests, never card material.
+
+keyReferenceBinding|eidkit-core/src/test/kotlin/io/github/eidkit/MirroredNamesTest.kt|EC|The wire string "ec" — the NAME of a key TYPE, which is quoted two-character hex by coincidence. CardKeyType deliberately carries no reference byte at all; the test on that line asserts exactly that.
+unexplainedByteRun|eidkit-core/src/test/kotlin/io/github/eidkit/SharedArtefactParityTest.kt|7635D5E80BBC57409833C8AFB98BE0086E1ABE8272320E222E287A4BB37C2839|SHA-256 of Schema/card-profile.schema.json AS IT STOOD BEFORE the 2026-09-08 coordinate rename, at the pre-rename path. A 32-byte digest, not a card constant. History-only; see the block header.
+unexplainedByteRun|eidkit-core/src/test/kotlin/io/github/eidkit/SharedArtefactParityTest.kt|D30DD79FC65F97FC9FB70AB39BE2E42F1B7C00C776F42C62824A78C3B09D03BC|SHA-256 of the shipped empty template profile AS IT STOOD BEFORE the 2026-09-08 coordinate rename, at the pre-rename path. Same reason.
+unexplainedByteRun|eidkit-core/src/test/kotlin/io/github/eidkit/TestSupport.kt|FA11|An invented two-byte file identifier in the fictional example profile. It exists so the loader's hexadecimal parsing is exercised on more than one byte; no card is known to use it and nothing outside that fixture refers to it.
+unexplainedByteRun|eidkit-core/src/test/kotlin/io/github/eidkit/TestSupport.kt|6F01|An invented status word that the fictional profile gives a name of its own, proving the profile-defined mapping mechanism works. The MECHANISM is the library's; the meaning is the profile's, and this one belongs to no card.
+keyReferenceBinding|eidkit-core/src/test/kotlin/io/github/eidkit/TestSupport.kt|06F1|The fictional profile's first credential: an invented reference F1 and a length of 6. The rule fires because the line binds a keyRef to a byte, which is exactly what a credential entry does and exactly what the fixture is testing the parsing of.
+keyReferenceBinding|eidkit-core/src/test/kotlin/io/github/eidkit/TestSupport.kt|06F2|The fictional profile's second credential: invented reference F2, length 6. Same reason as the entry above.
+keyReferenceBinding|eidkit-core/src/test/kotlin/io/github/eidkit/TestSupport.kt|08F3|The fictional profile's third credential: invented reference F3, length 8. Same reason as the entry above.
+keyReferenceBinding|eidkit-core/src/test/kotlin/io/github/eidkit/TestSupport.kt|2941A1|The fictional profile's MSE step: invented parameters 41 and A1 beside a keyRef that is a REFERENCE rather than a value, written as $keys.signing.ref. The step names no byte of its own; the two parameters are what the rule saw.
+keyReferenceBinding|eidkit-core/src/test/kotlin/io/github/eidkit/InterpreterTest.kt|EC|The wire string "ec" — the NAME of a key TYPE, which is two-character hex by coincidence. The tests on those lines assert that the REFERENCE comes from the profile and the SLOT from the caller, which is the opposite of a compiled-in key reference.
+keyReferenceBinding|eidkit-core/src/test/kotlin/io/github/eidkit/ProfileLoaderTest.kt|EC|The wire string "ec" — the NAME of a key TYPE, as above. The lines that match are asserting which key slots a fictional profile declares.
 unexplainedByteRun|eidkit-core/src/test/kotlin/io/github/eidkit/SpecVectorCorpusTest.kt|3DD6E6CB8F484538D0191C9B1727243AD9487CE36F7553274AD6768CEBA1B462|SHA-256 of Fixtures/spec-known-answer-vectors.json, taken from eidkit-ios. A 32-byte digest, not a card constant; it is the anti-drift control that holds the two platforms to identical known-answer vectors. Same reason as the two schema and template digests above.
 keyReferenceBinding|eidkit-core/src/test/kotlin/io/github/eidkit/SpecVectorCorpusTest.kt|02|The corpus GROUP NAME "paceKeyAgreement" beside its vector count of 2. The rule fires because "paceKey" matches its key-reference pattern; there is no key reference on that line and there is none anywhere in the corpus, which is entirely published RFC, NIST, ICAO and TR-03110 test vectors. Same shape as the CardKeyType "ec" entries above: a NAME that happens to match, not a value.
+
+# ── The two digests as one run, in a commit DIFF ──────────────────────────
+#
+# The scanner assembles a byte run across as many as six lines. In the WORKING
+# TREE the two shared-artefact digests are fifteen lines apart and nothing joins
+# them. In the `--unified=0` diff of the commit that re-pinned BOTH of them, the
+# two changed lines are adjacent, and the scanner reads them as one 64-byte run
+# whose value is the two digests concatenated — a value neither single-digest
+# entry above names, so neither answers it.
+#
+# It is two SHA-256 digests of shared artefacts and nothing else. Both halves are
+# separately allowlisted above with their reasons; this entry exists only because
+# a diff put them on consecutive lines. Both orders are named: the post-rename
+# pair for the rename commit, and the pre-rename pair in case any earlier or
+# later diff pairs those two the same way.
+
+unexplainedByteRun|eidkit-core/src/test/kotlin/io/github/steliyanh/eidkit/SharedArtefactParityTest.kt|012BC488A702058675E528614EB1644419CCC3B94B8FCD47217238A535A46B178650CB15EF3DD1F1E9DC025234E476985FA226F41279EBCC39C9C2CC7BE7C251|The schema digest immediately followed by the template digest, as they appear on consecutive lines of the re-pin commit's diff. Two SHA-256 values of shared artefacts, each allowlisted individually above; not a card constant and not one 64-byte value.
+unexplainedByteRun|eidkit-core/src/test/kotlin/io/github/eidkit/SharedArtefactParityTest.kt|7635D5E80BBC57409833C8AFB98BE0086E1ABE8272320E222E287A4BB37C2839D30DD79FC65F97FC9FB70AB39BE2E42F1B7C00C776F42C62824A78C3B09D03BC|The same pair in their pre-rename form at the pre-rename path, for any diff that places the two removed lines consecutively. Same reason.

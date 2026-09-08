@@ -15,6 +15,19 @@ repository raises `NotImplementedError` any more.**).
 including §1.1 (thread safety), §2.1 (the host owns the reader session) and §2.2
 (`CardSessionStatus` is two cases).
 
+> **COORDINATES SETTLED, 2026-09-08.** The Kotlin package is
+> `io.github.steliyanh.eidkit` and the Maven group is `io.github.steliyanh`.
+> They used to be `io.github.eidkit`, which named an `eidkit` GitHub
+> organisation **that is not owned** — it had been inferred from the shared
+> schema's `$id`. The `io.github.<org>` convention resolves to the account whose
+> ownership can be PROVEN to Maven Central, and that is the personal
+> `github.com/SteliyanH`. `eidkit` stays as the trailing package segment and as
+> the module names `eidkit-core` / `eidkit-android`, where it is the library's
+> NAME rather than a claim of ownership. The shared artefacts' `$id` host moved
+> to `raw.githubusercontent.com/SteliyanH/` in the same review and both
+> `SharedArtefactParityTest` digests were re-pinned. Binding statement: the iOS
+> contract, `docs/API-NAMES.md` rule 6.
+
 ---
 
 ## How to read the status column

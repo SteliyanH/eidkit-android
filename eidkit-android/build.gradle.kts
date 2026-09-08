@@ -6,7 +6,7 @@ plugins {
 }
 
 android {
-    namespace = "io.github.eidkit.android"
+    namespace = "io.github.steliyanh.eidkit.android"
     compileSdk = libs.versions.compileSdk.get().toInt()
 
     defaultConfig {
