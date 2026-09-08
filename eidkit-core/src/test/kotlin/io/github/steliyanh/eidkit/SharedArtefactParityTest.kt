@@ -20,9 +20,22 @@ import java.security.MessageDigest
  * deliberate two-repository change with a `schemaVersion` bump if the wire
  * format moved.
  *
- * The digests were taken from eidkit-ios on 2026-09-07 at
+ * The digests were taken from eidkit-ios on 2026-09-08 at
  *   Schema/card-profile.schema.json
  *   Sources/EIDKit/Resources/template-profile.json
+ *   docs/CARD-PROFILE.md
+ *
+ * THERE ARE THREE ARTEFACTS NOW, NOT TWO. `docs/CARD-PROFILE.md` joined them on
+ * 2026-09-08: JSON has no comments, so the template's field-by-field explanation
+ * has to travel beside it, and an explanation that drifts from the thing it
+ * explains is worse than none. It is pinned for exactly the reason the other two
+ * are.
+ *
+ * ALL THREE DIGESTS MOVED IN THAT REVIEW. The template stopped being empty and
+ * became a complete worked example of invented values; the schema grew a
+ * `description` on the fields the document explains; the document is new. That
+ * is one change to three shared artefacts in one review, which is the shape this
+ * test is designed to force.
  *
  * KNOWN WART, TO BE FIXED ON BOTH PLATFORMS IN ONE REVIEW: the `$id` inside the
  * schema names the iOS repository, though the artefact belongs to neither. It
@@ -40,7 +53,7 @@ class SharedArtefactParityTest {
         assertNotNull("the schema must ship in this repository", schema.exists().takeIf { it })
         assertEquals(
             "the JSON Schema no longer matches eidkit-ios. Change it on both platforms in one review.",
-            "012bc488a702058675e528614eb1644419ccc3b94b8fcd47217238a535a46b17",
+            "7d331a0d5e87c2eb2e7654850a44492e72589d43f271b6f0dea35006b04b14b8",
             sha256(schema.readBytes()),
         )
     }
@@ -55,23 +68,58 @@ class SharedArtefactParityTest {
         val bytes = stream!!.use { it.readBytes() }
         assertEquals(
             "the template profile no longer matches eidkit-ios. Change it on both platforms in one review.",
-            "8650cb15ef3dd1f1e9dc025234e476985fa226f41279ebcc39c9c2cc7be7c251",
+            "804346a32d27f22bb6402324085a849a15e53a4122abf09f1e4b34c36c15b6a9",
             sha256(bytes),
         )
     }
 
     @Test
-    fun theTemplateDescribesNoCard() {
-        // The whole positioning of this library in one assertion: the shipped
-        // template validates structurally and describes NOTHING. If a real card
-        // profile is ever committed here, this is what says so.
+    fun theExplanationIsSharedToo() {
+        val document = File("../docs/CARD-PROFILE.md")
+        assertNotNull("the profile document must ship in this repository", document.exists().takeIf { it })
+        assertEquals(
+            "docs/CARD-PROFILE.md no longer matches eidkit-ios. Change it on both platforms in one review.",
+            "0d81d2e8791b063b049acfab13ee156004dea63749fa81e590cab0b01c3b0f62",
+            sha256(document.readBytes()),
+        )
+    }
+
+    /**
+     * **THIS ASSERTION WAS INVERTED, DELIBERATELY, AND THE REASON MATTERS.**
+     *
+     * It used to require every section of the shipped template to be `{}`, and
+     * its comment said: "if a real card profile is ever committed here, this is
+     * what says so". The template is now a complete worked example, on the
+     * user's own instruction, so that form of the assertion cannot survive.
+     *
+     * What replaces it is not weaker. THREE controls stand where one did:
+     *
+     *  1. the SHA-256 pin above, which a smuggled identifier fails immediately
+     *     and which cannot be argued with;
+     *  2. `tools/no-card-constants.sh`, which scans this file — tracked and
+     *     untracked — and forbids the SHAPE of card knowledge, so every value in
+     *     the template had to be named in `tools/constants-allowlist.txt` by
+     *     exact path and exact value, with a written reason;
+     *  3. this test, which now asserts the POSITIVE property the file must have:
+     *     it names itself `template`, which is the handle a host is told to
+     *     refuse at start-up, and no section of it is empty, which is the
+     *     complaint the old version existed to answer.
+     */
+    @Test
+    fun theTemplateNamesItselfAndDescribesNoRealCard() {
+        val profile = CardProfileLoader.template()
+        assertEquals(
+            "the shipped template must name itself, so a host can refuse it at start-up",
+            CardProfileLoader.templateCardIdentifier,
+            profile.cardIdentifier,
+        )
         val text = CardProfileLoader::class.java
             .getResourceAsStream(CardProfileLoader.templateResource)!!
             .use { it.readBytes().decodeToString() }
         for (section in listOf("files", "fileGroups", "credentials", "keys", "statusWords", "operations")) {
             assertEquals(
-                "the shipped template must describe no $section",
-                true,
+                "the shipped template must no longer describe an empty $section",
+                false,
                 Regex("\"$section\"\\s*:\\s*\\{\\s*\\}").containsMatchIn(text),
             )
         }

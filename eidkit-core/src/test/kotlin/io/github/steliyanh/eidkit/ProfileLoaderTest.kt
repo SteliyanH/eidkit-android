@@ -41,11 +41,23 @@ class ProfileLoaderTest {
         assertTrue(profile.operations.isEmpty())
     }
 
+    /**
+     * The shipped template still validates, and this still proves it is actually
+     * packaged into the artifact, which a missing resource path would silently
+     * break.
+     *
+     * What it no longer is, is EMPTY: it is a complete worked example of
+     * invented values, and everything else about it is asserted in
+     * [TemplateProfileTest]. `isTemplate` is about emptiness and so is false for
+     * it; the property that replaced it is the identifier the file names itself
+     * with.
+     */
     @Test
     fun theShippedTemplateResourceValidates() {
-        // Also proves the template is actually packaged into the artifact,
-        // which a missing resource path would silently break.
-        assertTrue(CardProfileLoader.template().isTemplate)
+        assertEquals(
+            CardProfileLoader.templateCardIdentifier,
+            CardProfileLoader.template().cardIdentifier,
+        )
     }
 
     /**

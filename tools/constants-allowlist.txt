@@ -146,3 +146,57 @@ keyReferenceBinding|eidkit-core/src/test/kotlin/io/github/eidkit/SpecVectorCorpu
 
 unexplainedByteRun|eidkit-core/src/test/kotlin/io/github/steliyanh/eidkit/SharedArtefactParityTest.kt|012BC488A702058675E528614EB1644419CCC3B94B8FCD47217238A535A46B178650CB15EF3DD1F1E9DC025234E476985FA226F41279EBCC39C9C2CC7BE7C251|The schema digest immediately followed by the template digest, as they appear on consecutive lines of the re-pin commit's diff. Two SHA-256 values of shared artefacts, each allowlisted individually above; not a card constant and not one 64-byte value.
 unexplainedByteRun|eidkit-core/src/test/kotlin/io/github/eidkit/SharedArtefactParityTest.kt|7635D5E80BBC57409833C8AFB98BE0086E1ABE8272320E222E287A4BB37C2839D30DD79FC65F97FC9FB70AB39BE2E42F1B7C00C776F42C62824A78C3B09D03BC|The same pair in their pre-rename form at the pre-rename path, for any diff that places the two removed lines consecutively. Same reason.
+
+# ── The shipped template profile, 2026-09-08 ─────────────────────────────────
+#
+# The shipped template used to be nine sections with six of them `{}`. It proved
+# the loader accepted a profile and taught nothing. It is now a complete worked
+# example, on the user's own instruction, and `docs/CARD-PROFILE.md` explains it
+# field by field.
+#
+# WHY THESE ENTRIES COULD NOT BE AVOIDED. A card profile IS a bag of file
+# identifiers, key references, command parameters and status words — that is what
+# the format is — so a template that demonstrates the shape necessarily contains
+# values of that shape, and `unexplainedByteRun` forbids the SHAPE rather than a
+# list of values. Choosing less plausible-looking values does not help, and this
+# was MEASURED on the iOS twin rather than assumed: a probe file carrying 0102,
+# ABAB, DEAD, AAAAAAAA and FFFF was reported exactly as the template is. There is
+# no hexadecimal identifier in a scanned path that the rule does not fire on,
+# which is the rule working as designed.
+#
+# The values are the SAME invented vocabulary TestSupport.kt and the schema
+# examples already use, deliberately: a reviewer checks one made-up vocabulary
+# rather than two. Several of them spell English words in hexadecimal, which is
+# how they were chosen. THE FILE IS ALSO PINNED BY SHA-256 against the eidkit-ios
+# copy in SharedArtefactParityTest, so a value smuggled into it fails the build
+# even if somebody adds a line here.
+
+unexplainedByteRun|eidkit-core/src/main/resources/io/github/steliyanh/eidkit/template-profile.json|FA11|An invented two-byte file identifier, the template's example of an FID selection. The same value the JSON Schema publishes in its own `examples` array for the `id` field, and the same one TestSupport.kt uses. No card is known to use it.
+unexplainedByteRun|eidkit-core/src/main/resources/io/github/steliyanh/eidkit/template-profile.json|7E57|An invented two-byte directory identifier, the template's example of a DF selection. It spells "TEST" in hexadecimal, which is how it was chosen.
+unexplainedByteRun|eidkit-core/src/main/resources/io/github/steliyanh/eidkit/template-profile.json|7E57BEEF|An invented four-byte path, the template's example of a PATH selection. "TEST" followed by "BEEF" — visibly not any card's.
+unexplainedByteRun|eidkit-core/src/main/resources/io/github/steliyanh/eidkit/template-profile.json|7E57F00D|The second invented four-byte path, under the same invented directory. "TEST" followed by "F00D".
+unexplainedByteRun|eidkit-core/src/main/resources/io/github/steliyanh/eidkit/template-profile.json|7E57FEED|The third invented four-byte path, completing the example certificate group. "TEST" followed by "FEED".
+unexplainedByteRun|eidkit-core/src/main/resources/io/github/steliyanh/eidkit/template-profile.json|FA117E57|Not a value: the scanner assembles a run across as many as six lines, and the template's six file entries are consecutive. This is the first two invented identifiers concatenated by that rolling window. Both halves are allowlisted separately above.
+unexplainedByteRun|eidkit-core/src/main/resources/io/github/steliyanh/eidkit/template-profile.json|FA117E577E57BEEF|The same rolling window one line longer. Same invented values.
+unexplainedByteRun|eidkit-core/src/main/resources/io/github/steliyanh/eidkit/template-profile.json|FA117E577E57BEEF7E57F00D|The same window one line longer again. Same invented values.
+unexplainedByteRun|eidkit-core/src/main/resources/io/github/steliyanh/eidkit/template-profile.json|FA117E577E57BEEF7E57F00D7E57FEED|The same window at its longest: all four invented identifiers. Each is allowlisted separately above.
+unexplainedByteRun|eidkit-core/src/main/resources/io/github/steliyanh/eidkit/template-profile.json|7E577E57BEEF7E57F00D7E57FEED|The same window beginning one line further down, at the second identifier. Same invented values.
+unexplainedByteRun|eidkit-core/src/main/resources/io/github/steliyanh/eidkit/template-profile.json|7E57BEEF7E57F00D7E57FEED|The same window beginning at the third. Same invented values.
+unexplainedByteRun|eidkit-core/src/main/resources/io/github/steliyanh/eidkit/template-profile.json|7E57F00D7E57FEED|The last pair of the same window. Same invented values.
+unexplainedByteRun|eidkit-core/src/main/resources/io/github/steliyanh/eidkit/template-profile.json|6F01|An invented status word the template gives a meaning of its own, demonstrating the profile-defined mapping and, at two further sites, the step-local `expectSw` and `onSw` overrides that outrank it. The MECHANISM is the library's; this particular meaning belongs to no card.
+keyReferenceBinding|eidkit-core/src/main/resources/io/github/steliyanh/eidkit/template-profile.json|06F1|The template's first credential: an invented password reference F1 with a declared length of 6. The rule fires because the line binds a keyRef to a byte, which is exactly what a credential entry does and exactly what the template exists to show.
+keyReferenceBinding|eidkit-core/src/main/resources/io/github/steliyanh/eidkit/template-profile.json|06F2|The template's second credential: invented reference F2, length 6. Same reason.
+keyReferenceBinding|eidkit-core/src/main/resources/io/github/steliyanh/eidkit/template-profile.json|08F3|The template's third credential: invented reference F3, length 8. Same reason.
+keyReferenceBinding|eidkit-core/src/main/resources/io/github/steliyanh/eidkit/template-profile.json|2941A1|The template's MSE step: invented command parameters 41 and A1, on a line whose keyRef is a REFERENCE — `$keys.signing.ref` — and not a value. The step names no reference byte of its own; the two parameters are what the rule saw.
+keyReferenceBinding|Schema/card-profile.schema.json|EC|Two hex-looking characters inside the English word "select", in the expanded prose description of the `keys` section. There is no value on that line: the sentence it appears in says that the library holds no key reference of its own. The schema's stricter control is the SHA-256 pin in SharedArtefactParityTest.
+
+# ── The re-pinned shared-artefact digests, 2026-09-08 ────────────────────────
+# All three moved in one review: the template stopped being empty, the schema
+# grew a `description` on the fields the document explains, and the document is
+# new. Each is a 32-byte SHA-256 of a shared artefact and none is a card value.
+# The pre-2026-09-08 digests are allowlisted further up and are kept, because a
+# path is matched exactly and history still presents the old lines.
+
+unexplainedByteRun|eidkit-core/src/test/kotlin/io/github/steliyanh/eidkit/SharedArtefactParityTest.kt|7D331A0D5E87C2EB2E7654850A44492E72589D43F271B6F0DEA35006B04B14B8|SHA-256 of Schema/card-profile.schema.json as re-pinned on 2026-09-08, taken from eidkit-ios. A 32-byte digest, not a card constant; it is the anti-drift control for a shared artefact.
+unexplainedByteRun|eidkit-core/src/test/kotlin/io/github/steliyanh/eidkit/SharedArtefactParityTest.kt|804346A32D27F22BB6402324085A849A15E53A4122ABF09F1E4B34C36C15B6A9|SHA-256 of the shipped template profile as re-pinned on 2026-09-08, taken from eidkit-ios. Same reason.
+unexplainedByteRun|eidkit-core/src/test/kotlin/io/github/steliyanh/eidkit/SharedArtefactParityTest.kt|0D81D2E8791B063B049ACFAB13EE156004DEA63749FA81E590CAB0B01C3B0F62|SHA-256 of docs/CARD-PROFILE.md, the template's field-by-field explanation, pinned for the first time on 2026-09-08 and taken from eidkit-ios. Same reason.

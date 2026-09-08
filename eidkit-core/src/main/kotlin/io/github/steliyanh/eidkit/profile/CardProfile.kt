@@ -123,11 +123,25 @@ public class CardProfile(
     public val operations: Map<String, ProfileOperation>,
 ) {
     /**
-     * True for a profile that validates structurally and describes nothing.
+     * True for a profile that validates structurally and describes nothing — a
+     * profile still being written, or one whose sections were deliberately left
+     * empty. Emptiness is not malformedness, which is why such a profile loads.
      *
-     * The shipped template is one. A host that loads the template and reaches a
-     * card has misconfigured something, and this is how it can find out before
-     * the card does.
+     * IT IS FALSE FOR THE SHIPPED TEMPLATE, AND THAT CHANGED. The template used
+     * to be empty, so "is this empty?" and "is this the shipped example?" had the
+     * same answer and one property served both. The template is now a complete
+     * worked example of invented values, so the two questions have come apart.
+     * This one is still about emptiness. The other is
+     * `cardIdentifier == CardProfileLoader.templateCardIdentifier`, which is what
+     * a host checks at start-up.
+     *
+     * NOTE A PRE-EXISTING MIRROR DIFFERENCE, RECORDED RATHER THAN CHANGED HERE:
+     * this predicate also requires `keys` to be empty and the iOS twin's does
+     * not. Both are false for the shipped template and both are true for a
+     * wholly empty profile, so nothing in either repository turns on it, but a
+     * profile carrying key slots and nothing else is a template on iOS and not
+     * here. Reconciling it is a two-repository change to a public property and
+     * belongs in its own review, not in this one.
      */
     public val isTemplate: Boolean
         get() = files.isEmpty() && credentials.isEmpty() && keys.isEmpty() && operations.isEmpty()
@@ -135,7 +149,7 @@ public class CardProfile(
     /**
      * Asserts that this profile provides the operations the host needs.
      *
-     * CALL IT AT START-UP. It turns "the profile shipped is the empty template"
+     * CALL IT AT START-UP. It turns "the profile shipped describes nothing"
      * or "somebody deleted the signing operation" into a launch-time failure
      * instead of a failure with a card held against the phone. It is also what
      * lets emptiness be legal at load: the template is well formed, and this is

@@ -10,6 +10,7 @@ import io.github.steliyanh.eidkit.operations.ContextKey
 import io.github.steliyanh.eidkit.operations.NativeOperationName
 import io.github.steliyanh.eidkit.operations.StandardOperation
 import io.github.steliyanh.eidkit.profile.CardKeyType
+import io.github.steliyanh.eidkit.profile.CardProfileLoader
 import io.github.steliyanh.eidkit.profile.CredentialKind
 import io.github.steliyanh.eidkit.profile.FileSelectionMode
 import io.github.steliyanh.eidkit.profile.PreWriteCheck
@@ -233,6 +234,15 @@ class MirroredNamesTest {
         assertEquals("PreWriteCheck", PreWriteCheck::class.simpleName)
         assertEquals("NoWriteStepToGuard", ProfileError.NoWriteStepToGuard("changePin")::class.simpleName)
         assertEquals("changePin", ProfileError.NoWriteStepToGuard("changePin").operation)
+    }
+
+    /**
+     * The shipped template names itself, and the string is public API on both
+     * platforms because a host is instructed to compare against it.
+     */
+    @Test
+    fun theTemplateIdentifierIsTheSameStringOnBothPlatforms() {
+        assertEquals("template", CardProfileLoader.templateCardIdentifier)
     }
 
     @Test

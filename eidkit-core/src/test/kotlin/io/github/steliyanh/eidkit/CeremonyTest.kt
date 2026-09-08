@@ -355,19 +355,21 @@ class CeremonyTest {
 
     /**
      * A PROFILE WITH NO `establishSession` IS REFUSED THE SAME WAY, and this is
-     * the case the shipped empty template falls into.
+     * the case an empty profile falls into.
+     *
+     * It used to name `CardProfileLoader.template()`, because the shipped
+     * template WAS this profile. The template is now a complete worked example,
+     * so the subject moved to [Fixtures.EMPTY_TEMPLATE], which is the same nine
+     * empty sections the shipped file used to hold. NOTHING ASSERTED HERE
+     * CHANGED — same expected error, same "the card was never reached".
      */
     @Test
     fun aProfileWithoutEstablishSessionIsRefusedBeforeTheConnectionIsTaken() {
         val card = card()
-        val reader =
-            EIDReader(
-                io.github.steliyanh.eidkit.profile.CardProfileLoader.template(),
-                DirectCardConnection(card),
-            )
+        val reader = EIDReader(Fixtures.profile(Fixtures.EMPTY_TEMPLATE), DirectCardConnection(card))
         try {
             runBlocking { reader.run(StandardOperation.signChallenge, OperationContext(CardKeyType.rsa)) }
-            throw AssertionError("the empty template reached a card")
+            throw AssertionError("an empty profile reached a card")
         } catch (expected: ProfileError.UndefinedOperation) {
             assertEquals(StandardOperation.establishSession, expected.name)
         }

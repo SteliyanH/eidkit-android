@@ -9,9 +9,22 @@ it strictly, then runs it: PACE, secure messaging, certificate reads, PIN change
 signing.
 
 The library itself knows nothing about your card. It ships a JSON Schema, a
-strict loader, a step interpreter, the protocol engines, and an **empty**
-template profile. No file identifier, no application identifier, no key reference
-and no status-word meaning is compiled into the artifact. When an issuer changes
+strict loader, a step interpreter, the protocol engines, and a **template
+profile in which every value is invented** — a complete worked example, explained
+field by field in [`docs/CARD-PROFILE.md`](docs/CARD-PROFILE.md). No file
+identifier, no application identifier, no key reference and no status-word
+meaning belonging to a REAL card is compiled into the artifact.
+
+The template is the thing to COPY, not the thing to run. It describes no card,
+and its `card.id` is the literal string `template`, which is the handle a host
+uses to refuse it at start-up:
+
+```kotlin
+require(profile.cardIdentifier != CardProfileLoader.templateCardIdentifier) {
+    "no card profile was shipped with this build"
+}
+```
+ When an issuer changes
 the card, that is an edit to a data file in your application — not a release of
 this library.
 
@@ -31,8 +44,8 @@ asserts that they do, so a later wave cannot leave one behind by accident.
 
 What IS real: the transport contract and its decorator assembly, the connection's
 one-operation-at-a-time refusal, the thread-safety obligations that are structure
-rather than behaviour, the whole typed error taxonomy, the shared schema and
-empty template, and the constants gate.
+rather than behaviour, the whole typed error taxonomy, the shared schema, the
+worked template and the document that explains it, and the constants gate.
 
 **No real card has ever touched this code, and neither has a real byte.** Do not
 depend on it.

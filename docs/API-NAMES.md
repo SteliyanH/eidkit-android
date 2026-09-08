@@ -276,7 +276,8 @@ the wire at run time.
 | `CardProfile` and all ten members | **present** |
 | `CardProfileLoader.load(data)` | **present** |
 | `CardProfileLoader.load(stream)` | **present** — divergence 2, the assets-are-streams one. A stream that fails MID-READ raises its own `IOException`, unwrapped and by identity; a stream that merely ENDS early is a `ProfileError`, because that is a fact about the profile |
-| `CardProfileLoader.template()` | **present** — resource path pinned by `SharedArtefactParityTest` |
+| `CardProfileLoader.template()` | **present** — resource path AND file digest pinned by `SharedArtefactParityTest` |
+| `CardProfileLoader.templateCardIdentifier` | **present** — the string a host compares against to refuse the shipped template; see §4.1 |
 | `ProfileFile`, `ProfileCredential`, `ProfileKey`, `ProfileKeySlot`, `ProfileOperation`, `ProfileStep` | **present** |
 | `ProfileValue`, `RuntimeValue`, `OperationContext`, `NativeOperation` | **present** |
 | `PreWriteCheck` | **present** — a `fun interface` here, a `typealias` on the twin, which is the same shape each language spells its own way. See §6.3 |
@@ -291,6 +292,49 @@ the wire at run time.
 `CardKeyType` carries no byte value, and `MirroredNamesTest.cardKeyTypeCarriesNoByteValue`
 asserts it by enumerating the type's fields — because the predecessors put the
 reference byte in the raw value and then hard-coded one of the two.
+
+### §4.1 — THE SHIPPED TEMPLATE IS A WORKED EXAMPLE, AND IT USED TO BE EMPTY
+
+`template-profile.json` was nine sections with six of them `{}`. It proved the
+loader accepted a profile and taught nothing. **It is now a complete worked
+example in which every value is invented** — all four selection modes, a file
+group, three credentials, both key slots, a wildcard status word and a
+card-specific one, and full step lists for the five operations the library looks
+for. `docs/CARD-PROFILE.md` explains it field by field, because JSON has nowhere
+to put a comment.
+
+Three SHARED ARTEFACTS now, not two: the schema, the template and
+`docs/CARD-PROFILE.md`. All three are byte-identical to the eidkit-ios copies and
+all three are pinned by SHA-256 in `SharedArtefactParityTest`. All three digests
+moved in one review, which is the shape that test exists to force.
+
+**`CardProfile.isTemplate` IS STILL ABOUT EMPTINESS AND IS THEREFORE FALSE FOR
+IT.** While the shipped file was empty, "does this describe nothing?" and "is
+this the shipped example?" had the same answer and one property served both. They
+have come apart. The second question is
+`cardIdentifier == CardProfileLoader.templateCardIdentifier` — the literal string
+`template` — and **that is the property that replaces the inertness the empty
+template used to give for free.** A host is instructed, in the README and in
+`docs/CARD-PROFILE.md`, to check it at start-up and refuse. The library does not
+enforce it, for the same reason it enforces nothing else about a profile: the
+profile is the host's.
+
+**ONE PRE-EXISTING MIRROR DIFFERENCE IS RECORDED HERE RATHER THAN CHANGED.**
+This platform's `isTemplate` also requires `keys` to be empty and the twin's does
+not. Both are false for the shipped template and both are true for a wholly empty
+profile, so nothing in either repository turns on it — but a profile carrying key
+slots and nothing else is a template on iOS and not here. Reconciling it is a
+two-repository change to a public property and belongs in its own review.
+
+`SharedArtefactParityTest.theTemplateDescribesNoCard` USED TO REQUIRE EVERY
+SECTION TO BE `{}` and has been inverted, deliberately, to
+`theTemplateNamesItselfAndDescribesNoRealCard`. What replaces it is not weaker:
+three controls stand where one did — the SHA-256 pin, which cannot be argued
+with; `tools/no-card-constants.sh`, which scans the file tracked and untracked
+and forbids the SHAPE of card knowledge, so every value in the template is named
+in `tools/constants-allowlist.txt` by exact path and exact value with a written
+reason; and the test itself, which now asserts the positive property the file
+must have.
 
 ---
 

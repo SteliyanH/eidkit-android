@@ -370,11 +370,30 @@ public object CardProfileLoader {
     public fun load(stream: InputStream): CardProfile = load(stream.readBytes())
 
     /**
-     * The EMPTY template that ships with this library.
+     * The card profile TEMPLATE that ships with this library — a complete,
+     * worked example in which EVERY VALUE IS INVENTED.
      *
-     * It validates structurally and describes nothing: no file, no credential,
-     * no key, no operation. It exists so a host can see the shape, and so the
-     * loader has something to be tested against that carries no card knowledge.
+     * It used to be empty: nine sections, six of them `{}`, structurally valid
+     * and pedagogically worthless. It is now filled in — all four selection
+     * modes, a file group, three credentials, both key slots, a wildcard status
+     * word and a card-specific one, and full step lists for the five operations
+     * this library looks for. `docs/CARD-PROFILE.md` explains it field by field,
+     * because JSON has nowhere to put a comment.
+     *
+     * IT IS THE THING TO COPY, NOT THE THING TO RUN. It describes no card and
+     * none of its identifiers belongs to one, so a host that reaches this
+     * because it forgot to load its own profile will reach a card and be told
+     * the file is not there. **A host can, and should, refuse it at start-up:
+     * its `cardIdentifier` is the literal string held in [templateCardIdentifier],
+     * which no real profile has any reason to use.** That check is one line and
+     * it is the replacement for the inertness the empty version used to give for
+     * free — see `docs/CARD-PROFILE.md`, which states it as an instruction
+     * rather than leaving it to be inferred.
+     *
+     * [CardProfile.isTemplate] is still about EMPTINESS and is therefore FALSE
+     * for this profile. The two questions are different — "does this describe
+     * nothing?" and "is this the shipped example?" — and conflating them was
+     * only possible while the shipped example described nothing.
      *
      * DELIBERATELY UNTYPED, for the same reason as [load] above: it reads a
      * resource.
@@ -388,4 +407,13 @@ public object CardProfileLoader {
 
     /** Exposed so a test can assert the resource is actually packaged. */
     public const val templateResource: String = "/io/github/steliyanh/eidkit/template-profile.json"
+
+    /**
+     * The `card.id` the shipped template carries, so a host can refuse it.
+     *
+     * Public because refusing it is a thing a host is asked to do, and a host
+     * asked to compare against a literal it has to copy will eventually copy it
+     * wrong. Mirrored on both platforms.
+     */
+    public const val templateCardIdentifier: String = "template"
 }
