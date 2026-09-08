@@ -99,13 +99,29 @@ class SharedArtefactParityTest {
      * provenance check, which is the other thing an author will meet as a refusal
      * and could not otherwise look up.
      *
-     * RE-PINNED AGAIN when the document gained "The grammar of a reference name".
-     * That section is the SINGLE statement of a grammar four source files now
-     * cite — both loaders and both step interpreters — and it exists because the
-     * two platforms' split functions disagreed about empty dotted components, so
-     * one profile chose a different resolution branch on each platform. A grammar
-     * stated in one document and cited from four places is exactly the kind of
-     * shared artefact this pin exists to keep from drifting apart.
+     * RE-PINNED AGAIN when the document gained the section then called "The
+     * grammar of a reference name". That section is the SINGLE statement of a
+     * grammar four source files cite — both loaders and both step interpreters —
+     * and it exists because the two platforms' split functions disagreed about
+     * empty dotted components, so one profile chose a different resolution
+     * branch on each platform. A grammar stated in one document and cited from
+     * four places is exactly the kind of shared artefact this pin exists to keep
+     * from drifting apart.
+     *
+     * RE-PINNED A FOURTH TIME, and that section is now "THE GRAMMAR OF A DOTTED
+     * NAME" because `schemaVersion` joined it. It had the SAME DEFECT one field
+     * earlier and a worse symptom: iOS split the version and discarded empty
+     * pieces, Android read up to the first dot, so `".1"` and `"..1"` LOADED AS
+     * MAJOR 1 ON iOS AND WERE REFUSED HERE — one profile, opposite verdicts on
+     * the two platforms. Rather than open a second section, the existing one was
+     * widened to state both of the format's dotted strings, so the format has
+     * ONE rule about them and not two. EVERY CASE THE NEW RULE CHANGES IS A
+     * NARROWING: a string that loaded on both platforms and meant the same thing
+     * on both still loads and still means it, so no profile valid on both
+     * platforms changes meaning and no migration is owed. The same edit records
+     * what a `cardFileContents` stamp claims — a card file, and NOT a particular
+     * one — and whose duty the identity check therefore is; the mechanism itself
+     * was not touched.
      */
     @Test
     fun theExplanationIsSharedToo() {
@@ -113,7 +129,7 @@ class SharedArtefactParityTest {
         assertNotNull("the profile document must ship in this repository", document.exists().takeIf { it })
         assertEquals(
             "docs/CARD-PROFILE.md no longer matches eidkit-ios. Change it on both platforms in one review.",
-            "e31835064ecadc6badda996edfabfe405e03284afcccc696f3547b4b362a7292",
+            "fbc5942cd8ffcf4d5e9c3b22fac5ac783ca44826a9ee078d2d301b9d69ac791e",
             sha256(document.readBytes()),
         )
     }

@@ -145,6 +145,116 @@ class ProfileLoaderTest {
         assertEquals("schemaVersion", (failure as ProfileError.InvalidValue).path)
     }
 
+    // ── The schemaVersion grammar ────────────────────────────────────────
+
+    /**
+     * **THE SAME DOTTED-STRING DEFECT AS THE REFERENCE NAMES, ONE FIELD EARLIER.**
+     *
+     * `checkSchemaVersion` read the major with `substringBefore('.')`, which for
+     * `".1"` is the EMPTY STRING, so this platform refused it. The twin split
+     * the version and read the first piece, and Swift's `split(separator:)`
+     * DISCARDS empty pieces, so the same string arrived there as the single
+     * piece `"1"` and LOADED AS MAJOR 1. One profile, opposite verdicts on the
+     * two platforms.
+     *
+     * That asymmetry IS the defect. It is the reference-name defect said the
+     * other way round: there both loaders accepted and the two RESOLVED the name
+     * differently, here the two disagree about accepting at all. Both come from
+     * the same cause — two standard libraries that split a dotted string
+     * differently — and both are settled the same way, by refusing the string at
+     * load so no split is ever asked what an empty component means.
+     *
+     * The grammar is `docs/CARD-PROFILE.md`, "The grammar of a dotted name",
+     * which states both of this format's dotted strings in one place. It is the
+     * grammar `Schema/card-profile.schema.json` has declared for this field all
+     * along, so the loaders are being brought to the shared schema rather than
+     * given a new rule.
+     *
+     * THIS TEST PASSED AGAINST THE TREE THAT PRECEDED IT ON THIS PLATFORM, which
+     * already refused this one, and FAILED ON THE TWIN, where the profile loaded
+     * and there was no error to catch. It is kept on both sides so the pair
+     * cannot drift apart again. Mirrors the twin, test for test.
+     */
+    @Test
+    fun aSchemaVersionWithALeadingEmptyComponentIsRefusedAtLoad() {
+        assertSchemaVersionRefused(".1")
+    }
+
+    /**
+     * A doubled dot is the same fault as a leading one and was refused, or not,
+     * on the same platforms: refused here because `substringBefore('.')` is
+     * again the empty string, loaded as major 1 on the twin because both empty
+     * pieces were discarded.
+     *
+     * PASSED on this platform before the refusal landed, FAILED on the twin.
+     */
+    @Test
+    fun aSchemaVersionWithADoubledDotIsRefusedAtLoad() {
+        assertSchemaVersionRefused("..1")
+    }
+
+    /**
+     * **THIS ONE LOADED ON BOTH PLATFORMS, AND IT IS THE DELIBERATE NARROWING.**
+     *
+     * A trailing dot leaves an empty final component. This platform never looked
+     * past the first dot and read major 1; the twin discarded the empty piece
+     * and also read major 1. So `"1."` was accepted by both and meant the same
+     * thing on both — no platform disagreement, just a malformed string that the
+     * shared JSON Schema already refused and both loaders let through.
+     *
+     * Refusing it NARROWS what loads. Nothing that loaded on both platforms and
+     * meant the same thing on both now means something else: a string either
+     * still loads with the meaning it had, or is refused outright. That is why
+     * this lands without a migration.
+     *
+     * THIS TEST FAILED AGAINST THE TREE THAT PRECEDED IT ON BOTH PLATFORMS.
+     */
+    @Test
+    fun aSchemaVersionWithATrailingEmptyComponentIsRefusedAtLoad() {
+        assertSchemaVersionRefused("1.")
+    }
+
+    /**
+     * THE CONTROL FOR THE THREE ABOVE, and it is why they are a narrowing and
+     * not a rewrite. A version that is one or more non-empty runs of digits
+     * still loads, with one dot, two dots, or none at all.
+     *
+     * It passed before the refusal landed and passes after, on both platforms.
+     * If it ever fails alongside those three, the refusal was widened past the
+     * grammar rather than narrowed to it.
+     */
+    @Test
+    fun aWellFormedSchemaVersionStillLoads() {
+        for (version in listOf("1", "1.0", "1.2.3")) {
+            val json = Fixtures.mutating(
+                Fixtures.EMPTY_TEMPLATE,
+                "\"schemaVersion\": \"1.0\"",
+                "\"schemaVersion\": \"$version\"",
+            )
+            assertEquals(version, Fixtures.profile(json).schemaVersion)
+        }
+    }
+
+    /**
+     * Refusing a version is [ProfileError.InvalidValue] naming the field, not
+     * the unsupported-version failure: `"..1"` does not name a major version
+     * this build could compare against, so there is nothing to report as
+     * unsupported. The two failures stay distinguishable to a host.
+     */
+    private fun assertSchemaVersionRefused(version: String) {
+        val json = Fixtures.mutating(
+            Fixtures.EMPTY_TEMPLATE,
+            "\"schemaVersion\": \"1.0\"",
+            "\"schemaVersion\": \"$version\"",
+        )
+        val failure = assertProfileError { Fixtures.profile(json) }
+        assertTrue(
+            "expected an invalid-value refusal of \"$version\", got $failure",
+            failure is ProfileError.InvalidValue,
+        )
+        assertEquals("schemaVersion", (failure as ProfileError.InvalidValue).path)
+    }
+
     // ── Refusals: references ─────────────────────────────────────────────
 
     @Test

@@ -105,10 +105,47 @@ public object CardProfileLoader {
         return profile
     }
 
+    /**
+     * **`schemaVersion` IS A DOTTED STRING AND THIS FORMAT HAS ONE RULE ABOUT
+     * THOSE.** The grammar is written down once, in `docs/CARD-PROFILE.md`,
+     * "The grammar of a dotted name", and this check does not restate it: a
+     * version is dot-separated components, none of them empty, each a run of
+     * ASCII digits. It is what `Schema/card-profile.schema.json` has declared
+     * for this field all along; the loader is being brought to the shared
+     * schema, not given a rule of its own.
+     *
+     * ## WHY THE GRAMMAR AND NOT JUST "READ UP TO THE FIRST DOT"
+     *
+     * Reading up to the first dot is what this did, with `substringBefore('.')`,
+     * which for `".1"` and `"..1"` is the EMPTY STRING, so this platform refused
+     * them. The twin split the version and took the first piece, and Swift's
+     * `split(separator:)` discards empty pieces, so the same strings LOADED
+     * THERE AS MAJOR 1. The same profile, refused on one platform and accepted
+     * on the other — the same cause as the reference-name defect, one field
+     * earlier, and settled the same way: refuse the malformed string at load so
+     * no split is ever asked what an empty component means.
+     *
+     * **EVERY CASE THIS CHANGED IS A NARROWING.** A string that loaded on both
+     * platforms and meant the same thing on both still loads and still means it;
+     * the strings that stopped loading either meant DIFFERENT things on the two
+     * platforms (`".1"`, `"..1"`, each already refused here) or were malformed
+     * under the shared schema and accepted anyway (`"1."`). No profile that is
+     * valid on both platforms today changes meaning, which is what lets this
+     * land without a migration.
+     *
+     * The major is compared as a NUMBER, so a digit run too long to be one is
+     * not this build's major version and is reported as unsupported rather than
+     * as malformed: it is a well-formed version, just not one of ours.
+     */
     private fun checkSchemaVersion(version: String) {
-        val major = version.substringBefore('.').toIntOrNull()
-            ?: throw ProfileError.InvalidValue("schemaVersion", "expected a dotted version such as \"1.0\"")
-        if (major != SUPPORTED_MAJOR_VERSION) {
+        val components = version.split('.')
+        val wellFormed = components.all { component ->
+            component.isNotEmpty() && component.all { it in '0'..'9' }
+        }
+        if (!wellFormed) {
+            throw ProfileError.InvalidValue("schemaVersion", "expected a dotted version such as \"1.0\"")
+        }
+        if (components.first().toIntOrNull() != SUPPORTED_MAJOR_VERSION) {
             throw ProfileError.UnsupportedSchemaVersion(version, CardProfile.supportedSchemaVersions)
         }
     }
@@ -267,7 +304,7 @@ public object CardProfileLoader {
      * reference is a name that gets looked up; see [ProfileValue].
      *
      * A REFERENCE NAME MUST MATCH THE GRAMMAR, and the grammar is written down
-     * once: `docs/CARD-PROFILE.md`, "The grammar of a reference name", checked
+     * once: `docs/CARD-PROFILE.md`, "The grammar of a dotted name", checked
      * by [ProfileValue.isWellFormedReferenceName], which says why the check is
      * here rather than in the interpreter.
      */

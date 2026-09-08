@@ -477,6 +477,15 @@ being believed.
 **WHAT IT DOES NOT CLAIM**, on either platform: that a signature verifies, or that
 P1 and P2 named a signing operation.
 
+**AND NOT WHICH FILE.** A `CardFileContents` stamp says the octets came off a
+card file, not off a PARTICULAR one: the profile chooses which `files` entry a
+read selects, so a redirected read returns normally with a truthful stamp. What
+survives is that the octets were not invented — anything else is stamped
+otherwise and refused. Binding a certificate to an expected identity, which is
+chain validation, subject matching and revocation, is the host's server's duty.
+`docs/CARD-PROFILE.md`, "What a card-file stamp claims, and what your server
+still owes", states it for profile authors and says why the library stops there.
+
 `MirroredNamesTest` pins the SEVEN origins as a set and the `summary` strings
 byte for byte; the twin pins the same strings in `RuntimeProvenanceTests`, so
 neither platform can move one alone. `RuntimeProvenanceTest` is eight tests, every
