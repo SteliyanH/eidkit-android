@@ -108,10 +108,11 @@ the predecessor module. The cryptographic half — the two files above, plus
 counterparts the eidkit-ios NOTICE does list as derived — was written here from
 BSI TR-03110, ICAO Doc 9303, ISO/IEC 7816-4, ISO 9797-1 and NIST SP 800-38A/B,
 against Bouncy Castle's lightweight API, and judged by a known-answer corpus
-drawn from those documents. `docs/architecture/android-crypto-half.md` records
-that work commit by commit, including the two places where the implementation
-disagreed with a published vector and the implementation was the thing that was
-wrong.
+drawn from those documents and held byte-identical to the iOS twin's copy.
+`docs/ENGINEERING-DECISIONS.md` §12 states what that corpus pins, from which
+documents, and what it cannot prove. Where the implementation disagreed with a
+published vector, the implementation was the thing that was wrong and was
+changed; no vector was adjusted and no expectation relaxed.
 
 ATTRIBUTING THOSE FILES WOULD BE ITS OWN FALSE STATEMENT. A per-file header
 naming an upstream on a file that is an independent expression of a published
