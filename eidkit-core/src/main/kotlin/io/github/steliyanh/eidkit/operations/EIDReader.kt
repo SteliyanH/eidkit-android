@@ -10,6 +10,7 @@ import io.github.steliyanh.eidkit.profile.PreWriteCheck
 import io.github.steliyanh.eidkit.profile.ProfileError
 import io.github.steliyanh.eidkit.profile.RuntimeValue
 import io.github.steliyanh.eidkit.profile.StepInterpreter
+import io.github.steliyanh.eidkit.protocols.SigningDigest
 import io.github.steliyanh.eidkit.session.CardConnection
 import io.github.steliyanh.eidkit.session.CardSession
 import io.github.steliyanh.eidkit.session.CardSessionStatus
@@ -100,19 +101,32 @@ public class EIDReader(public val profile: CardProfile, private val connection: 
     /**
      * Signs [challenge] with the card's signing key.
      *
-     * @param challenge the challenge text. It is hashed with the digest the
-     *   negotiated PACE cipher implies, then signed.
+     * @param challenge the challenge text. The signature is over [digest] of its
+     *   UTF-8 octets, exactly as passed: nothing is prepended and this library
+     *   constructs no DigestInfo.
      * @param can the card access number, where the card requires one before the
      *   PIN. The two PACE runs CHAIN: the second travels inside the first.
      * @param keyType HAS NO DEFAULT. The iOS predecessor hard-coded `.rsa` at
      *   both call sites, so a card shipping EC keys would have broken silently
      *   (`EIDREADER_LIBRARY_ARCHITECTURE.md` §2.4 row 9).
+     * @param digest what the signature is OVER, and it is a parameter for the
+     *   same kind of reason [keyType] is.
+     *
+     *   THIS USED TO COME FROM THE CARD. The digest was derived from the PACE
+     *   cipher through ICAO 9303-11 §9.7.1 — a derivation rule, where SHA-1 is
+     *   correct — and on the commonest configuration in the field that rule
+     *   selects SHA-1, so a qualified signing certificate's private half was
+     *   signing a SHA-1 digest. The choice was made by an object identifier read
+     *   out of EF.CardAccess, which is the untrusted peer. It defaults to
+     *   SHA-256, and [SigningDigest] has no SHA-1 entry, so the floor is the
+     *   type.
      */
     public suspend fun signChallenge(
         challenge: String,
         pin: String,
         can: String?,
         keyType: CardKeyType,
+        digest: SigningDigest = SigningDigest.default,
     ): SignedChallenge {
         val context = OperationContext(
             keyType,
@@ -120,6 +134,7 @@ public class EIDReader(public val profile: CardProfile, private val connection: 
                 ContextKey.pin to RuntimeValue.Text(pin),
                 ContextKey.challenge to RuntimeValue.Text(challenge),
             ),
+            digest,
         )
         can?.let { context[ContextKey.can] = RuntimeValue.Text(it) }
         // NO PRE-WRITE CHECK, AND NOT BY OVERSIGHT: signing mutates nothing, and

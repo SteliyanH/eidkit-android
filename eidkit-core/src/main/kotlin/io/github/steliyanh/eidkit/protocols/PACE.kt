@@ -956,23 +956,32 @@ public class PACEHandler(private val cardAccess: CardAccess, private val channel
     }
 
     /**
-     * Hashes a challenge with the digest the negotiated PACE cipher implies.
+     * Hashes a challenge with the digest THE CALLER CHOSE, ready to be signed.
      *
-     * Architecture §2.4 item 4: the two predecessor implementations derived this
-     * digest in two different places from the same rule. This is the single home
-     * for it on this platform, as its counterpart is on the twin.
+     * ## THE DIGEST USED TO COME FROM THE CARD, AND IT WAS SHA-1
      *
+     * This used to call
+     * [SecureMessagingSessionKeyGenerator.inferDigestAlgorithmFromCipherAlgorithmForKeyDerivation],
+     * which is an ICAO 9303-11 §9.7.1 derivation rule and selects SHA-1 for
+     * Triple-DES and for the shortest AES. SHA-1 is entirely correct THERE. It
+     * was then used to choose the digest a qualified signing certificate's
+     * private half signs, where a collision is a second document with the same
+     * signature — a different job with different requirements — so the commonest
+     * card configuration in the field signed a SHA-1 digest. The object
+     * identifier that drove the choice is read out of EF.CardAccess, so the CARD
+     * was choosing the digest its own signature would be checked against.
+     *
+     * The two are decoupled. Key derivation still follows §9.7.1, unchanged and
+     * correctly; the signing digest is a [SigningDigest], which has no SHA-1
+     * entry, so the floor is the type rather than a check.
+     *
+     * @param digest what the signature will be over.
+     * @return the digest of [challenge] exactly as passed. Nothing is prepended
+     *   and no DigestInfo is constructed here.
      * @throws CardError.UnsupportedDigestAlgorithm, CardError.PACENotSupported
      */
-    public fun hashChallenge(challenge: ByteArray): ByteArray {
-        val info = paceInfo
-        val generator = SecureMessagingSessionKeyGenerator()
-        val algorithm = generator.inferDigestAlgorithmFromCipherAlgorithmForKeyDerivation(
-            info.getCipherAlgorithm(),
-            info.getKeyLength(),
-        )
-        return generator.getHash(algorithm, listOf(challenge.copyOf()))
-    }
+    public fun hashChallenge(challenge: ByteArray, digest: SigningDigest): ByteArray =
+        SecureMessagingSessionKeyGenerator().getHash(digest.specName, listOf(challenge.copyOf()))
 
     // MARK: - Step 1, encrypted nonce
 

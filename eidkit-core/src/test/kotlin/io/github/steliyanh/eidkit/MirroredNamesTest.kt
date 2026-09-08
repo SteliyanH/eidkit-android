@@ -21,6 +21,7 @@ import io.github.steliyanh.eidkit.protocols.HashAlgorithm
 import io.github.steliyanh.eidkit.protocols.PACEMappingType
 import io.github.steliyanh.eidkit.protocols.SecureMessagingAlgorithm
 import io.github.steliyanh.eidkit.protocols.SecureMessagingSessionKeyGenerator
+import io.github.steliyanh.eidkit.protocols.SigningDigest
 import io.github.steliyanh.eidkit.session.CardSessionStatus
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -185,6 +186,12 @@ class MirroredNamesTest {
     fun protocolEngineEnumsMirrorTheContract() {
         assertEquals(listOf("gm", "im", "cam"), PACEMappingType.entries.map { it.name })
         assertEquals(listOf("sha1", "sha256", "sha384", "sha512"), HashAlgorithm.entries.map { it.name })
+        // SHA-1 IS ABSENT ON PURPOSE AND ITS ABSENCE IS THE MIRROR CONTRACT.
+        // `SigningDigest` is what a caller may ask a card to sign under, and the
+        // floor is the type rather than a check — see the type's own KDoc. An
+        // entry added on one platform and not the other would be a host that
+        // cannot express on one what it expressed on the other.
+        assertEquals(listOf("sha256", "sha384", "sha512"), SigningDigest.entries.map { it.name })
         assertEquals(listOf("des", "aes"), SecureMessagingAlgorithm.entries.map { it.name })
         assertEquals(
             listOf("encryption", "mac", "pace"),

@@ -96,18 +96,25 @@ public object StandardNativeOperations {
     }
 
     /**
-     * Hashes the challenge with the digest the negotiated PACE cipher implies.
+     * Hashes the challenge with the digest THE CALLER CHOSE.
      *
      * `EIDREADER_LIBRARY_ARCHITECTURE.md` §2.4 row 4: the rule had two homes
      * across the two platforms, in `CardService.sign()` on one and
      * `PACEHandler.getHashedChallenge()` on the other. This is its only home
-     * here, and the digest is never chosen independently of the cipher.
+     * here.
+     *
+     * IT USED TO BE THE DIGEST THE NEGOTIATED PACE CIPHER IMPLIED, which is a
+     * key-derivation rule and selects SHA-1 on the commonest configuration — for
+     * a value a qualified signing key then signs, chosen by an object identifier
+     * the card supplied. It now comes from [OperationContext.signingDigest],
+     * which defaults to SHA-256 and cannot name SHA-1 at all. See
+     * [io.github.steliyanh.eidkit.protocols.SigningDigest].
      */
     private val hashChallenge = NativeOperation { session, step, context ->
         val handler = session.paceHandler ?: throw CardError.PACENotSupported
         val source = step.credential ?: ContextKey.challenge
         val challenge = context[source]?.textValue ?: throw ProfileError.UnresolvedVariable(source)
-        context[step.into ?: ContextKey.hashedChallenge] =
-            RuntimeValue.Bytes(handler.hashChallenge(challenge.toByteArray(Charsets.UTF_8)))
+        val hashed = handler.hashChallenge(challenge.toByteArray(Charsets.UTF_8), context.signingDigest)
+        context[step.into ?: ContextKey.hashedChallenge] = RuntimeValue.Bytes(hashed)
     }
 }

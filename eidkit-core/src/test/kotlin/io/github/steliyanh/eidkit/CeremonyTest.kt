@@ -4,6 +4,7 @@
 package io.github.steliyanh.eidkit
 
 import io.github.steliyanh.eidkit.core.CardError
+import io.github.steliyanh.eidkit.core.hashAlgorithm
 import io.github.steliyanh.eidkit.operations.ContextKey
 import io.github.steliyanh.eidkit.operations.EIDReader
 import io.github.steliyanh.eidkit.operations.StandardNativeOperations
@@ -15,8 +16,10 @@ import io.github.steliyanh.eidkit.profile.ProfileError
 import io.github.steliyanh.eidkit.profile.RuntimeValue
 import io.github.steliyanh.eidkit.profile.StepInterpreter
 import io.github.steliyanh.eidkit.protocols.CardAccess
+import io.github.steliyanh.eidkit.protocols.HashAlgorithm
 import io.github.steliyanh.eidkit.protocols.PACEInfo
 import io.github.steliyanh.eidkit.protocols.SecureMessagingSessionKeyGenerator
+import io.github.steliyanh.eidkit.protocols.SigningDigest
 import io.github.steliyanh.eidkit.session.CardSession
 import io.github.steliyanh.eidkit.session.CardSessionStatus
 import io.github.steliyanh.eidkit.session.DirectCardConnection
@@ -199,23 +202,80 @@ class CeremonyTest {
             exchanges.take(firstProtected).none { it.wasProtected },
         )
 
-        // ── THE SIGNED VALUE IS THE DIGEST THE NEGOTIATED CIPHER IMPLIES ──
+        // ── THE SIGNED VALUE IS THE DIGEST THE CALLER CHOSE ───────────────
         //
         // §2.4 row 4: the rule had two homes across the two platforms. The
-        // PERFORM SECURITY OPERATION's data field is recomputed here from the
-        // published derivation rather than read back out of the library, so a
-        // native operation that hashed with the wrong digest — or hashed the
-        // wrong thing — fails this.
+        // PERFORM SECURITY OPERATION's data field is recomputed here
+        // independently rather than read back out of the library, so a native
+        // operation that hashed with the wrong digest — or hashed the wrong
+        // thing — fails this.
+        //
+        // IT USED TO BE RECOMPUTED WITH THE KEY-DERIVATION RULE, WHICH IS THE
+        // DEFECT THIS TEST NOW GUARDS. ICAO 9303-11 §9.7.1 selects SHA-1 for
+        // this card's cipher, and that value is computed below and asserted to
+        // be DIFFERENT, so the two can never silently converge again.
         val generator = SecureMessagingSessionKeyGenerator()
-        val info = checkNotNull(CardAccess.parse(cardAccessBytes()).paceInfo)
-        val digest = generator.inferDigestAlgorithmFromCipherAlgorithmForKeyDerivation(
-            info.getCipherAlgorithm(),
-            info.getKeyLength(),
+        val expectedHash = generator.getHash(
+            SigningDigest.default.specName,
+            listOf(challenge.toByteArray(Charsets.UTF_8)),
         )
-        val expectedHash = generator.getHash(digest, listOf(challenge.toByteArray(Charsets.UTF_8)))
         val pso = checkNotNull(exchanges.lastOrNull()) { "the ceremony sent nothing" }
         assertArrayEquals("the hashed challenge reached the card", expectedHash, pso.plain.data)
         assertEquals("and it asked for a signature of the profile's length", signatureLength, pso.plain.le)
+
+        val info = checkNotNull(CardAccess.parse(cardAccessBytes()).paceInfo)
+        val keyDerivationDigest = generator.inferDigestAlgorithmFromCipherAlgorithmForKeyDerivation(
+            info.getCipherAlgorithm(),
+            info.getKeyLength(),
+        )
+        val cardsChoice = generator.getHash(keyDerivationDigest, listOf(challenge.toByteArray(Charsets.UTF_8)))
+        assertTrue(
+            "the signing digest must not be the one the card's PACE cipher implies",
+            !cardsChoice.contentEquals(pso.plain.data),
+        )
+    }
+
+    /**
+     * THE CALLER CHOOSES THE SIGNING DIGEST, AND THE CARD SEES THE CHOICE.
+     *
+     * The counterpart of the assertion above: `digest` is not decoration on the
+     * signature, it decides the octets PERFORM SECURITY OPERATION carries.
+     * SHA-384 and SHA-512 produce different lengths as well as different values,
+     * so a parameter that were quietly ignored could not pass this.
+     */
+    @Test
+    fun theCallerChoosesWhatTheCardSigns() = runBlocking {
+        val generator = SecureMessagingSessionKeyGenerator()
+        for (digest in SigningDigest.entries) {
+            val card = card()
+            EIDReader(profile, DirectCardConnection(card)).signChallenge(
+                challenge = challenge,
+                pin = personalIdentificationNumber,
+                can = null,
+                keyType = CardKeyType.rsa,
+                digest = digest,
+            )
+            val expected = generator.getHash(digest.specName, listOf(challenge.toByteArray(Charsets.UTF_8)))
+            val pso = checkNotNull(card.exchanges.lastOrNull())
+            assertArrayEquals("$digest did not reach the card", expected, pso.plain.data)
+        }
+    }
+
+    /**
+     * AND SHA-1 CANNOT BE ASKED FOR AT ALL.
+     *
+     * The floor is the TYPE and not a runtime rejection, so this is what there
+     * is to assert: no entry of [SigningDigest] names it, every entry resolves to
+     * a real digest, and the entry NAMES match the twin's cases exactly.
+     */
+    @Test
+    fun theSigningDigestHasNoSHA1Entry() {
+        assertEquals(listOf("sha256", "sha384", "sha512"), SigningDigest.entries.map { it.name })
+        assertEquals(SigningDigest.sha256, SigningDigest.default)
+        for (digest in SigningDigest.entries) {
+            assertEquals(digest.hashAlgorithm, hashAlgorithm(digest.specName))
+            assertTrue(digest.hashAlgorithm != HashAlgorithm.sha1)
+        }
     }
 
     /**

@@ -7,6 +7,7 @@ import io.github.steliyanh.eidkit.core.CardError
 import io.github.steliyanh.eidkit.core.Log
 import io.github.steliyanh.eidkit.core.debug
 import io.github.steliyanh.eidkit.core.error
+import io.github.steliyanh.eidkit.protocols.SigningDigest
 import io.github.steliyanh.eidkit.session.CardSession
 
 /**
@@ -57,7 +58,24 @@ public sealed class RuntimeValue {
  * THREAD SAFETY: NOT publishable. Constructed inside a `withTransport` body,
  * mutated by one interpreter on one coroutine, discarded when the body returns.
  */
-public class OperationContext(public val keyType: CardKeyType, values: Map<String, RuntimeValue> = emptyMap()) {
+public class OperationContext(
+    public val keyType: CardKeyType,
+    values: Map<String, RuntimeValue> = emptyMap(),
+    /**
+     * What the `hashChallenge` native operation hashes with.
+     *
+     * A TYPED PROPERTY BESIDE [keyType], NOT AN ENTRY IN [values], AND FOR THE
+     * SAME REASON. Both are choices the CALLER makes about how the operation
+     * runs, rather than data flowing through it, and neither is something a
+     * profile may name. Putting the signing digest into [values] would make it a
+     * string a profile could write, which is exactly the property [SigningDigest]
+     * exists to remove.
+     *
+     * It defaults, so a caller that expresses no preference gets SHA-256 rather
+     * than whatever the card's PACE cipher happened to imply.
+     */
+    public val signingDigest: SigningDigest = SigningDigest.default,
+) {
     private val storage: MutableMap<String, RuntimeValue> = values.toMutableMap()
 
     public val values: Map<String, RuntimeValue> get() = storage.toMap()
