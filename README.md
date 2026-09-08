@@ -28,7 +28,8 @@ require(profile.cardIdentifier != CardProfileLoader.templateCardIdentifier) {
 the card, that is an edit to a data file in your application — not a release of
 this library.
 
-This is the Kotlin twin of [`eidkit-ios`](https://github.com/SteliyanH/eidkit-ios). The two are
+This is the Kotlin twin of
+[`eidkit-ios`](https://github.com/SteliyanH/eidkit-ios). The two are
 meant to read as translations of each other: `docs/API-NAMES.md` in the iOS
 repository is the binding contract for both, and `docs/API-NAMES.md` here is the
 ledger saying how far this side has got.

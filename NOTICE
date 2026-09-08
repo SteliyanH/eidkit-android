@@ -25,10 +25,10 @@ itself, and it is stated below rather than buried.
 
     https://github.com/AndyQ/NFCPassportReader
 
-The evidence is not stylistic. The predecessor module
-(25 Kotlin files, 3,114 lines) is a
-Swift-to-Kotlin translation of that project's cryptographic core, and it says so
-in ways only a translation can:
+The evidence is not stylistic. The predecessor module — 25 Kotlin files, 3,114
+lines, in a private application repository that is deliberately not named here —
+is a Swift-to-Kotlin translation of that project's cryptographic core, and it
+says so in ways only a translation can:
 
   * `card/info/SecurityInfo.kt` declares `typealias OpaquePointer = Long` and
     `private external fun decodeSubjectPublicKeyInfo(bytes: ByteArray):
