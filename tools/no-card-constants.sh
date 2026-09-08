@@ -371,18 +371,42 @@ emit_history() {
     '
 }
 
+# PERL, NOT AWK, AND THE CHOICE IS LOAD-BEARING. This used to be an awk
+# program with RS="\002", and on macOS BSD awk (version 20200816) a record
+# read under that RS is TRUNCATED at its first newline. The effect, measured
+# on 2026-09-08: this history's commit bodies held over two thousand non-empty
+# lines and the awk emitter produced exactly one record per commit — the
+# subject line only, seventy-four lines in all. (The counts are written in
+# words because this file is scanned by its own guardByteRun rule, and a
+# delimited four-digit count reads as a byte run.) EVERY LINE OF EVERY COMMIT MESSAGE BELOW THE SUBJECT HAD NEVER
+# BEEN SCANNED ON macOS. GNU awk on the Linux runner read the records whole,
+# which is how CI found in 26 seconds what every local run had reported clean
+# — and even there the origin label was wrong, because records after the
+# first begin with the newline git puts between commits, so substr() captured
+# it and the printed commit id broke across two lines and tripped the record
+# floor. Perl's $/ is a defined, portable record separator; awk's RS beyond a
+# single newline is whatever the installed variant says it is. emit_history
+# above stays awk because it splits on plain newlines, the one RS every
+# variant agrees on — verified 2026-09-08 by diffing its output against a
+# Perl port over this full history: byte-identical, 38196 lines.
 emit_commit_messages() {
     git log $1 --no-color --format='%H%x01%B%x02' \
-    | awk 'BEGIN { RS = "\002" }
-           NF {
-               split($0, parts, "\001")
-               n = split(parts[2], lines, "\n")
-               for (i = 1; i <= n; i++) {
-                   if (lines[i] != "") {
-                       printf "commit-message(%s)\tCOMMIT_MSG\t%d\t%s\n", substr(parts[1], 1, 8), i, lines[i]
-                   }
-               }
-           }'
+    | perl -e '
+        local $/ = "\002";
+        while (my $rec = <STDIN>) {
+            chomp $rec;              # strip the record separator
+            $rec =~ s/^\n+//;        # git writes a newline between records
+            next unless $rec =~ /\S/;
+            my ($hash, $body) = split /\001/, $rec, 2;
+            next unless defined $body;
+            my $id = substr($hash, 0, 8);
+            my $n = 0;
+            for my $line (split /\n/, $body, -1) {
+                $n++;
+                next if $line eq "";
+                print "commit-message($id)\tCOMMIT_MSG\t$n\t$line\n";
+            }
+        }'
 }
 
 # Removes the excluded paths from a record stream, and SAYS SO. An exclusion
@@ -512,6 +536,12 @@ disappear.
 
 A hit reported against history cannot be fixed by editing the working tree.
 Report it; do not rewrite history on your own initiative.
+
+A hit in a COMMIT MESSAGE cannot be edited at all — the message is immutable.
+If it is prose rather than a card constant, allowlist it by naming the exact
+commit and line: the entry's path field is COMMIT_MSG@<commit8>:<line>, where
+<commit8> is the eight-character id in the finding's origin label. A bare
+COMMIT_MSG path is rejected: it would exempt every commit message forever.
 EOF
     exit 1
 fi

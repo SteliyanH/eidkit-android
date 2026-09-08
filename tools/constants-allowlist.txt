@@ -307,3 +307,25 @@ unexplainedByteRun|eidkit-core/src/test/kotlin/io/github/steliyanh/eidkit/Shared
 unexplainedByteRun|eidkit-core/src/test/kotlin/io/github/steliyanh/eidkit/SharedArtefactParityTest.kt|6E06D7C78F9C4E2E9FD6B1AF408DD99C420AAD7AAB348E8B80C907BAF98EA3FDE31835064ECADC6BADDA996EDFABFE405E03284AFCCCC696F3547B4B362A7292|The superseded CARD-PROFILE.md digest immediately followed by the one that replaces it, as the two appear on adjacent lines of this re-pin commit's diff. Two SHA-256 values of one shared artefact, each allowlisted individually; not a card constant and not one 64-byte value.
 unexplainedByteRun|eidkit-core/src/test/kotlin/io/github/steliyanh/eidkit/SharedArtefactParityTest.kt|FBC5942CD8FFCF4D5E9C3B22FAC5AC783CA44826A9EE078D2D301B9D69AC791E|SHA-256 of docs/CARD-PROFILE.md as re-pinned when its grammar section was widened from "The grammar of a reference name" to "The grammar of a dotted name" and given the `schemaVersion` rule, so the profile format states ONE rule about dotted strings instead of two, and when the same document gained what a `cardFileContents` stamp claims and whose duty the identity check is. Taken from the iOS copy after `cmp` confirmed the two are byte-identical. A 32-byte digest, not a card constant; it is the anti-drift control for a shared artefact.
 unexplainedByteRun|eidkit-core/src/test/kotlin/io/github/steliyanh/eidkit/SharedArtefactParityTest.kt|E31835064ECADC6BADDA996EDFABFE405E03284AFCCCC696F3547B4B362A7292FBC5942CD8FFCF4D5E9C3B22FAC5AC783CA44826A9EE078D2D301B9D69AC791E|The superseded CARD-PROFILE.md digest immediately followed by the one that replaces it, as the two appear on adjacent lines of this re-pin commit's diff. Two SHA-256 values of one shared artefact, each allowlisted individually; not a card constant and not one 64-byte value.
+
+# ── Commit messages, named by commit and line ────────────────────────────────
+#
+# WHY THESE ENTRIES EXIST, AND WHY THEY NAME A COMMIT. Until 2026-09-08 the
+# history scan's commit-message emitter was an awk program with RS="\002", and
+# macOS BSD awk truncates such a record at its first newline — so on macOS only
+# the SUBJECT line of each commit message had ever been scanned. The emitter is
+# Perl now, the whole body is read on every platform, and reading eleven months
+# of unscanned prose for the first time reports what that prose has always
+# contained. Both findings below are prose about the work, not card knowledge.
+#
+# A commit message is IMMUTABLE. A prose false positive in a source line is
+# fixed by rewording the line; in a commit message it can only ever be answered
+# by an exemption, so an expressible exemption has to exist or this gate could
+# never be green again. The path field names the EXACT commit and line —
+# COMMIT_MSG@<commit8>:<line> — and the engine derives the same key from the
+# record's origin, so an entry exempts one value on one line of one immutable
+# message. A bare COMMIT_MSG path would exempt every commit message forever;
+# the parser rejects it as malformed.
+
+keyReferenceBinding|COMMIT_MSG@9dd33749:8|0B11|The numerals of the citation "ICAO 9303-11 §9.7.1" on a line that also carries the words "signing key" — the message explaining WHY the signing digest was decoupled from key derivation. The rule read the specification's NAME as byte values (39 as decimal 0x27 does not occur here; 11 reads as decimal 0x0B and as bare hex 0x11). There is no key reference on the line; there is a published clause being cited.
+proseByteRun|COMMIT_MSG@462e4dcb:25|010203|The message RECORDING that byteArrayOf(1, 2, 3) — an invented placeholder datum — was rewritten out of the tree because test data has no more right to an unexplained byte run than shipped code. The run the rule reassembled is the placeholder being quoted in the past tense; the commit is the one that removed it.
