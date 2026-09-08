@@ -357,11 +357,11 @@ object Fixtures {
     // JSON parser on this test classpath, and adding a dependency to a test in
     // order to move six strings around would be the larger change.
 
-    /** The span of `signChallenge`'s `steps` array in [json], brackets included. */
-    private fun signingStepsRange(json: String): IntRange {
-        val operation = json.indexOf("\"${StandardOperation.signChallenge}\"")
-        require(operation >= 0) { "the fixture defines no ${StandardOperation.signChallenge}" }
-        val open = json.indexOf('[', json.indexOf("\"steps\"", operation))
+    /** The span of [operation]'s `steps` array in [json], brackets included. */
+    private fun stepsRange(json: String, operation: String = StandardOperation.signChallenge): IntRange {
+        val at = json.indexOf("\"$operation\"")
+        require(at >= 0) { "the fixture defines no $operation" }
+        val open = json.indexOf('[', json.indexOf("\"steps\"", at))
         var depth = 0
         for (index in open until json.length) {
             when (json[index]) {
@@ -397,11 +397,26 @@ object Fixtures {
     }
 
     /** [EXAMPLE_CARD]'s `signChallenge` steps, one JSON object per entry. */
-    fun signingSteps(): List<String> = splitSteps(EXAMPLE_CARD.substring(signingStepsRange(EXAMPLE_CARD)))
+    fun signingSteps(): List<String> = stepsOf(EXAMPLE_CARD)
 
     /** [EXAMPLE_CARD] with its `signChallenge` steps replaced by [steps]. */
-    fun withSigningSteps(steps: List<String>): String =
-        EXAMPLE_CARD.replaceRange(signingStepsRange(EXAMPLE_CARD), steps.joinToString(",\n", "[\n", "\n]"))
+    fun withSigningSteps(steps: List<String>): String = withSteps(EXAMPLE_CARD, steps = steps)
+
+    /**
+     * The same, over ANY fixture and ANY operation.
+     *
+     * `RuntimeProvenanceTest` attacks [CEREMONY_CARD] rather than [EXAMPLE_CARD],
+     * because its attacks have to REACH A CARD: the ceremony fixture is the one
+     * whose PACE credentials are named after the context keys the convenience
+     * methods fill, so `EIDReader.signChallenge` can actually run it end to end.
+     * Same editing, two parameters. Mirrors the twin's
+     * `HostileProfile.edited(_:_:)`.
+     */
+    fun stepsOf(json: String, operation: String = StandardOperation.signChallenge): List<String> =
+        splitSteps(json.substring(stepsRange(json, operation)))
+
+    fun withSteps(json: String, operation: String = StandardOperation.signChallenge, steps: List<String>): String =
+        json.replaceRange(stepsRange(json, operation), steps.joinToString(",\n", "[\n", "\n]"))
 
     /** One string-valued field of a step, read out of its JSON text. */
     fun field(step: String, name: String): String? =

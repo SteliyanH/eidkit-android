@@ -17,6 +17,7 @@ import io.github.steliyanh.eidkit.profile.PreWriteCheck
 import io.github.steliyanh.eidkit.profile.ProfileError
 import io.github.steliyanh.eidkit.profile.ProfileStepKind
 import io.github.steliyanh.eidkit.profile.StatusWordMapping
+import io.github.steliyanh.eidkit.profile.ValueProvenance
 import io.github.steliyanh.eidkit.protocols.HashAlgorithm
 import io.github.steliyanh.eidkit.protocols.PACEMappingType
 import io.github.steliyanh.eidkit.protocols.SecureMessagingAlgorithm
@@ -247,6 +248,64 @@ class MirroredNamesTest {
      * The shipped template names itself, and the string is public API on both
      * platforms because a host is instructed to compare against it.
      */
+    /**
+     * `ValueProvenance` IS SEVEN ORIGINS AND THEY ARE THE TWIN'S SEVEN.
+     *
+     * The vocabulary being CLOSED is half of why a profile cannot forge a stamp:
+     * a case nobody can name is a case nobody can claim. So the membership is
+     * pinned, not merely the spelling — an eighth origin added on one platform
+     * only would mean the two libraries disagree about what a value can be, and
+     * the boundary check reads exactly this set.
+     *
+     * The twin spells them `callerSupplied`, `cardFileContents`,
+     * `profileMetadata`, `librarysDigest`, `cardResponse`, `hostOperation` and
+     * `unattributed` — enum cases there, sealed subclasses here, which is the
+     * same difference `TransportError` and `ProfileError` already carry.
+     */
+    @Test
+    fun valueProvenanceIsTheTwinsSevenOrigins() {
+        val cases = ValueProvenance::class.sealedSubclasses.mapNotNull { it.simpleName }.sorted()
+        assertEquals(
+            listOf(
+                "CallerSupplied",
+                "CardFileContents",
+                "CardResponse",
+                "HostOperation",
+                "LibrarysDigest",
+                "ProfileMetadata",
+                "Unattributed",
+            ),
+            cases,
+        )
+    }
+
+    /**
+     * AND ITS SUMMARIES ARE BYTE-IDENTICAL TO THE TWIN'S, because they are what a
+     * host reads in `ProfileError.UnprovenReturnValue`. A diagnosis that differs
+     * between platforms is a diagnosis somebody debugs twice.
+     */
+    @Test
+    fun theProvenanceSummariesReadTheSameOnBothPlatforms() {
+        assertEquals(
+            "the card's answer to a 'pso' carrying (this library's sha256 digest of " +
+                "(supplied by the caller as 'challenge'))",
+            ValueProvenance.CardResponse(
+                ValueProvenance.LibrarysDigest(
+                    ValueProvenance.CallerSupplied(ContextKey.challenge),
+                    SigningDigest.sha256,
+                ),
+                ProfileStepKind.pso,
+            ).summary,
+        )
+        assertEquals("read out of a card file", ValueProvenance.CardFileContents.summary)
+        assertEquals("of unrecorded origin", ValueProvenance.Unattributed.summary)
+        assertEquals(
+            "read out of the profile as 'keys.signing.ref'",
+            ValueProvenance.ProfileMetadata("keys.signing.ref").summary,
+        )
+        assertEquals("produced by the host's native operation 'x'", ValueProvenance.HostOperation("x").summary)
+    }
+
     @Test
     fun theTemplateIdentifierIsTheSameStringOnBothPlatforms() {
         assertEquals("template", CardProfileLoader.templateCardIdentifier)
