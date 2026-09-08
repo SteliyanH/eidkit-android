@@ -449,6 +449,20 @@ public class SecureMessaging(
     ksmac: ByteArray,
     ssc: ByteArray,
 ) {
+    // THE SESSION KEYS ARE NOT WIPED ON THIS PLATFORM, AND THAT IS A LIMIT
+    // RATHER THAN AN OMISSION. The iOS twin zeroes both in a deinitialiser, so
+    // their lifetime is the object's; the JVM offers no deterministic
+    // destruction, and a finaliser is not one — it may never run, so relying on
+    // it would be a guarantee where there is none. What IS held here is the
+    // property that makes the exposure bounded and is stated in
+    // docs/API-NAMES.md §1.1: a SecureMessaging is built inside a
+    // `withTransport` body, used by one interpreter, and dropped when the body
+    // returns. It is never stored, never shared and never reused across
+    // operations.
+    //
+    // K_pi, the password key, IS wiped — see PACE.kt — because it is a local
+    // whose last use is a statement away, which is the case this platform can
+    // actually answer.
     private val ksenc: ByteArray = ksenc.copyOf()
     private val ksmac: ByteArray = ksmac.copyOf()
     private var ssc: ByteArray = normalised(ssc, algorithm)

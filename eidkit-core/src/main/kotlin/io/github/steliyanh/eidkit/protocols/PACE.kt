@@ -19,6 +19,7 @@ import io.github.steliyanh.eidkit.core.pad
 import io.github.steliyanh.eidkit.core.toAsn1Length
 import io.github.steliyanh.eidkit.core.tripleDESDecrypt
 import io.github.steliyanh.eidkit.core.unwrapDO
+import io.github.steliyanh.eidkit.core.wipe
 import io.github.steliyanh.eidkit.core.wrapDO
 import org.bouncycastle.asn1.ASN1Integer
 import org.bouncycastle.asn1.ASN1ObjectIdentifier
@@ -846,6 +847,17 @@ public class PACEHandler(private val cardAccess: CardAccess, private val channel
     internal var privateKeySource: PACEPrivateKeySource = PACEPrivateKeySource.random
 
     /**
+     * K_pi, the password key, for the length of ONE ceremony and no longer.
+     *
+     * INTERNAL so that its lifetime is observable to a test in this module, and
+     * for no other reason: nothing outside the module can read it and nothing
+     * inside it writes it but [doPACE]. The iOS twin holds the same property for
+     * the same reason and with the same visibility.
+     */
+    internal var paceKey: ByteArray = byteArrayOf()
+        private set
+
+    /**
      * The PACE parameters the card advertised.
      *
      * @throws CardError.PACENotSupported when EF.CardAccess advertised none.
@@ -925,7 +937,7 @@ public class PACEHandler(private val cardAccess: CardAccess, private val channel
         // spec-cite BSI TR-03110 part 3 A.2.3 — K_pi, the password key: the key
         // derivation function at counter three over the password itself.
         val generator = SecureMessagingSessionKeyGenerator()
-        val paceKey = generator.deriveKey(
+        paceKey = generator.deriveKey(
             keySeed = password.copyOf(),
             cipherAlgorithm = cipherAlgorithm,
             keyLength = keyLength,
@@ -934,25 +946,49 @@ public class PACEHandler(private val cardAccess: CardAccess, private val channel
             paceKeyReference = keyReference,
         )
 
-        // NEVER log paceKey, the password, or anything derived from them.
-        Log.pace.debug {
-            "PACE parameters: mapping $mappingType, agreement $agreementAlgorithm, " +
-                "cipher $cipherAlgorithm, key length $keyLength, domain $domainId"
+        // K_pi IS WIPED THE MOMENT STEP 1 IS PAST, AND AGAIN ON EVERY FAILING
+        // PATH. The password key is needed by step 1 and by nothing after it; it
+        // used to live for the whole of the rest of the ceremony, through the
+        // operation the ceremony was for, and past every error path. The
+        // explicit wipe below is the earliest point it can go; the `finally` is
+        // the catch-all for everything between the derivation above and here.
+        //
+        // What wiping does NOT do is written at
+        // [io.github.steliyanh.eidkit.core.wipe] and is not softened here: this
+        // platform cannot destroy the copies its own runtime made, and it has no
+        // deterministic destruction at all. The twin's `defer` and this
+        // `finally` are the same measure in two languages.
+        try {
+            // NEVER log paceKey, the password, or anything derived from them.
+            Log.pace.debug {
+                "PACE parameters: mapping $mappingType, agreement $agreementAlgorithm, " +
+                    "cipher $cipherAlgorithm, key length $keyLength, domain $domainId"
+            }
+
+            channel.setAuthenticationTemplate(oid, keyReference, domainId)
+
+            val nonce = doStep1EncryptedNonce(cipherAlgorithm, paceKey)
+            wipePasswordKey()
+
+            val mapped = doStep2MapNonce(info, nonce)
+            val (terminalKey, chipPublicPoint) = doStep3KeyExchange(mapped)
+            val (encKey, macKey) = doStep4MutualAuthentication(
+                oid = oid,
+                cipherAlgorithm = cipherAlgorithm,
+                keyLength = keyLength,
+                terminalKey = terminalKey,
+                chipPublicPoint = chipPublicPoint,
+            )
+            return paceCompleted(cipherAlgorithm, encKey, macKey)
+        } finally {
+            wipePasswordKey()
         }
+    }
 
-        channel.setAuthenticationTemplate(oid, keyReference, domainId)
-
-        val nonce = doStep1EncryptedNonce(cipherAlgorithm, paceKey)
-        val mapped = doStep2MapNonce(info, nonce)
-        val (terminalKey, chipPublicPoint) = doStep3KeyExchange(mapped)
-        val (encKey, macKey) = doStep4MutualAuthentication(
-            oid = oid,
-            cipherAlgorithm = cipherAlgorithm,
-            keyLength = keyLength,
-            terminalKey = terminalKey,
-            chipPublicPoint = chipPublicPoint,
-        )
-        return paceCompleted(cipherAlgorithm, encKey, macKey)
+    /** Zeroes K_pi and lets go of it. Safe to call twice; the second is a no-op. */
+    private fun wipePasswordKey() {
+        paceKey.wipe()
+        paceKey = byteArrayOf()
     }
 
     /**

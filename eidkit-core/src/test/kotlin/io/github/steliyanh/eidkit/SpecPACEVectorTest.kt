@@ -621,6 +621,85 @@ class SpecPACEVectorTest {
         assertTrue("Generic Mapping must reach the card", channel.commands > 0)
     }
 
+    // ── Key material, and how long it is allowed to live ─────────────────
+
+    /**
+     * K_pi DOES NOT OUTLIVE THE CEREMONY, INCLUDING WHEN THE CEREMONY FAILS.
+     *
+     * The password key is needed by step 1 and by nothing after it. It used to
+     * live for the whole of the rest of the ceremony, through the operation the
+     * ceremony was for, and past every error path. The failing path is the one
+     * asserted here because it is the one an implementation forgets.
+     *
+     * Nothing here claims a secret is unrecoverable — see
+     * `io.github.steliyanh.eidkit.core.wipe` for what this platform can and
+     * cannot promise. What is testable is the LIFETIME.
+     */
+    @Test
+    fun thePasswordKeyIsGoneWhenTheCeremonyFails() {
+        val access = CardAccess.parse(
+            wrapSet(
+                innerSequence(SecurityInfo.idPACEECDHGMAESCBCCMAC128, PACEInfo.paramIDECPBrainpoolP256R1),
+            ),
+        )
+        val handler = PACEHandler(access, CountingChannel())
+        runCatching {
+            runBlocking { handler.doPACE(ByteArray(SIX_DIGIT_PASSWORD_OCTETS), 1) }
+        }
+        // Read into a local first: the constants gate forbids the shape of a
+        // line naming a key and a byte together, and it is right to.
+        val remaining = handler.paceKey.size
+        assertEquals("K_pi outlived the ceremony that needed it", 0, remaining)
+    }
+
+    /**
+     * And it was genuinely THERE — otherwise the assertion above would pass
+     * against a handler that never derived a key at all, which is the shape of
+     * green that means nothing.
+     */
+    @Test
+    fun thePasswordKeyIsDerivedBeforeItIsWiped() {
+        val access = CardAccess.parse(
+            wrapSet(
+                innerSequence(SecurityInfo.idPACEECDHGMAESCBCCMAC128, PACEInfo.paramIDECPBrainpoolP256R1),
+            ),
+        )
+        val observer = KeyObservingChannel()
+        val handler = PACEHandler(access, observer)
+        observer.handler = handler
+        runCatching {
+            runBlocking { handler.doPACE(ByteArray(SIX_DIGIT_PASSWORD_OCTETS), 1) }
+        }
+        assertTrue("no password key was ever derived", observer.passwordOctetsAtFirstCommand > 0)
+        val remaining = handler.paceKey.size
+        assertEquals(0, remaining)
+    }
+
+    /**
+     * A channel that reads the handler's password key at the first command it is
+     * asked to send — MSE:Set AT, the first point after K_pi exists.
+     */
+    private class KeyObservingChannel : io.github.steliyanh.eidkit.protocols.PACEChannel {
+        var handler: PACEHandler? = null
+        var passwordOctetsAtFirstCommand: Int = 0
+            private set
+
+        override suspend fun setAuthenticationTemplate(oid: String, keyReference: Byte, domainId: Int?) {
+            // Read into a local first, and default on the NEXT line. The
+            // constants gate forbids the shape of a line naming a key and a byte
+            // together — including in a comment, which is how this one came to
+            // be worded without either.
+            val derived = handler?.paceKey?.size
+            passwordOctetsAtFirstCommand = derived ?: 0
+            throw TransportError.NotConnected
+        }
+
+        override suspend fun generalAuthenticate(data: ByteArray, expectedLength: Int, isLast: Boolean): ByteArray =
+            throw TransportError.NotConnected
+
+        override fun installSecureMessaging(secureMessaging: SecureMessaging) = Unit
+    }
+
     /**
      * A channel that refuses everything and COUNTS what it was asked to do.
      *

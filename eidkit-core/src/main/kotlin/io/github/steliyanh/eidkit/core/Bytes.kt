@@ -243,3 +243,31 @@ private const val TWO_OCTET_MAXIMUM = 0xFFFF
  * where iOS carries an optional; -1 is "no tag applies" rather than a tag value.
  */
 private const val NO_EXPECTED_TAG = -1
+
+/**
+ * Overwrites [this] in place with zeros.
+ *
+ * ## WHAT THIS GUARANTEES, AND WHAT IT CANNOT
+ *
+ * It guarantees that THIS array no longer holds the secret when the call
+ * returns. That is worth having: a key that lives for one step of a ceremony is
+ * a smaller target than one that lives for the whole session.
+ *
+ * It does NOT guarantee that no copy survives, and saying otherwise would be the
+ * kind of comfortable lie this project does not write down. On the JVM a moving
+ * garbage collector may have relocated the array at any point, leaving the
+ * original bytes in a region nothing here can name; every `copyOf()` on the way
+ * in made another array with the same problem. Neither the language nor the
+ * runtime offers a way to find them.
+ *
+ * `java.util.Arrays.fill` is used rather than a Kotlin loop so the write is a
+ * call the JIT does not treat as a store to a value about to be discarded — the
+ * same reason C code reaches for `explicit_bzero`. It is the most this platform
+ * offers and it is less than the twin's: Swift has a deterministic
+ * deinitialiser, and this platform HAS NO EQUIVALENT AT ALL. A finaliser is not
+ * one — it may never run, and relying on it would be a guarantee where there is
+ * none.
+ */
+internal fun ByteArray.wipe() {
+    java.util.Arrays.fill(this, 0)
+}
