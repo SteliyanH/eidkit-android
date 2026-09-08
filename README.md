@@ -134,15 +134,19 @@ otherwise have printed "clean".
 
 ---
 
-## Attribution, and an open question
+## Attribution
 
 The predecessor this library is extracted from is **not** independent work. It is
 a Swift-to-Kotlin translation of AndyQ/NFCPassportReader with the upstream notice
-stripped, and that upstream is in turn a port of JMRTD, which is LGPL-3.0.
+stripped. `NOTICE` records that evidence and restores the MIT attribution, and it
+states exactly which files in THIS repository are attributed and why the rest are
+not.
 
-`NOTICE` records the evidence, restores the MIT attribution, and states the
-licence question plainly rather than leaving it to be discovered. **It is a
-blocking item before any push.**
+A further claim once stood here: that the upstream is itself a port of JMRTD, so
+an LGPL-3.0 obligation travels downstream with it, and that this blocked
+publication. **It was never verified and it is withdrawn.** `NOTICE` says so in
+the same words the iOS twin's `NOTICE` uses -- a record that lives in one
+repository while the other asserts it lives in both is not a record.
 
 ---
 

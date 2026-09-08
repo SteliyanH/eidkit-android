@@ -16,9 +16,10 @@ notice. This was NOT known when the port began; the iOS twin's own NOTICE
 records the same correction for the same upstream, and the working assumption on
 this side was that the Android module might be independent work. It is not.
 
-That upstream is itself, in the files that matter here, a port of JMRTD, which
-is LGPL-3.0. That second link raises a question this project cannot settle by
-itself, and it is stated below rather than buried.
+A second link was once asserted beyond that one -- that the upstream is itself
+a port of JMRTD, and that an LGPL-3.0 obligation therefore travels with it. That
+claim was never verified and has been WITHDRAWN; the section below says so in the
+same words the iOS twin's NOTICE uses, and nothing here is blocking.
 
 
 ### AndyQ/NFCPassportReader — MIT
@@ -103,33 +104,42 @@ layer, the typed error taxonomy and the constants gate — are original to this
 project.
 
 
-### AN OPEN LEGAL QUESTION, RAISED HERE RATHER THAN LEFT TO BE DISCOVERED
+### THE JMRTD / LGPL-3.0 CLAIM, AND ITS WITHDRAWAL
 
-The AndyQ code that the predecessor translated is, in these specific files,
-itself a port of
+An earlier version of this record raised a further link in the chain: that
+AndyQ/NFCPassportReader is itself a port of JMRTD (https://jmrtd.org), which is
+LGPL-3.0; that whether an MIT licence can carry LGPL-derived material downstream
+is a question for a lawyer; and that this was a BLOCKING ITEM BEFORE ANY PUSH
+applying equally to both repositories.
 
-    JMRTD — https://jmrtd.org — LGPL-3.0
+THE CLAIM IS WITHDRAWN, AND WHAT IS WITHDRAWN IS A CLAIM, NOT AN ANSWER. It was
+never verified. It was asserted by a subagent during a review, relayed to the
+user as a finding, and then written into this record in the voice of something
+established. Relaying it as a finding was the error. No JMRTD source file,
+revision or licence header was ever read; no comparison against AndyQ's code was
+ever made. A question nobody investigated has not been answered, and this
+section must not be read as answering it.
 
-`Util.deriveKey`, `Util.inferDigestAlgorithmFromCipherAlgorithmForKeyDerivation`,
-`Util.mapNonceGMWithECDH`, `Util.computeAffineY`, `Util.wrapDO`/`unwrapDO`,
-`PACEInfo.checkRequiredIdentifier` and the `ID_PACE_*` constant set are JMRTD's
-names, and they arrived here through the Swift translation rather than
-independently.
+WHAT THE EVIDENCE DOES ESTABLISH IS ONE LINK, NOT TWO. The predecessor of this
+library was copied from AndyQ/NFCPassportReader, which is MIT, with the upstream
+notice stripped. That link is evidenced, it is attributed, and Andy Qua's
+copyright notice and the full MIT permission text are reproduced above. That is
+the whole of what is known and the whole of what is claimed here.
 
-AndyQ/NFCPassportReader ships an MIT licence over its whole tree. Whether that
-licence can carry LGPL-3.0-derived material downstream is a question for a
-lawyer, not for a library author, and it applies EQUALLY to eidkit-ios, whose
-NOTICE currently attributes only AndyQ. It is recorded in both repositories so
-that the decision is made deliberately.
+IT IS THEREFORE NOT A BLOCKING ITEM, in this repository or in its twin. A
+blocking gate raised on an unverified assertion is not caution: it is a gate
+nobody can ever clear, because there is no evidence to clear it with, and it
+cheapens the gates in this project that were bought with real incidents. If
+anyone later establishes a JMRTD derivation by actually reading the code, that
+is a NEW finding with evidence attached, and it is handled then -- in both
+repositories, in one review, like every other cross-repository change.
 
-Until it is settled, this is a BLOCKING ITEM BEFORE ANY PUSH, on the same
-footing as the attribution itself. The options, briefly, are: obtain the
-specification-derived algorithms from BSI TR-03110 and ICAO 9303 directly and
-reimplement them from the published documents rather than from either upstream;
-or accept and comply with the LGPL obligation; or seek clarification from the
-upstream authors. Reimplementation from the specification is the option that
-also serves the proof ladder, since every substituted primitive needs
-known-answer vectors from those documents regardless.
+THIS SECTION IS IDENTICAL IN BOTH NOTICE FILES, AND THAT IS THE SECOND HALF OF
+THE CORRECTION. The two used to disagree with each other: the Android NOTICE
+declared the question open and blocking and stated that it was "recorded in both
+repositories", while the iOS NOTICE did not mention it at all and an iOS
+architecture note recorded the framing as withdrawn. A record that exists in one
+repository while a second repository asserts it exists in both is not a record.
 
 
 ### Bouncy Castle
