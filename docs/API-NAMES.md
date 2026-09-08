@@ -41,7 +41,7 @@ load-time refusal).
 | Status | Means |
 |---|---|
 | **present** | Implemented, with tests. Behaves. |
-| **stub** | The type exists with the contract NAME, the real SIGNATURE and the doc comment that carries its reasoning. Its body raises `NotImplementedError`. `NotYetPortedTest` asserts that it does, so a wave cannot leave one behind by accident. |
+| **stub** | The type exists with the contract NAME, the real SIGNATURE and the doc comment that carries its reasoning. Its body raises `NotImplementedError`. `NotYetPortedTest` asserts that it does, so one cannot be left behind by accident. |
 | **not yet ported** | Does not exist in this repository at all. |
 | **deleted** | Removed from the contract on BOTH platforms. Must not be implemented here. |
 
@@ -49,22 +49,19 @@ A stub is not a placeholder for a decision — the decisions are made and writte
 into the doc comments. It is a placeholder for **bytes**, and no bytes are ported
 by transcription.
 
-**This paragraph used to end "each wave lands behind a byte-parity harness
-against the predecessor plus known-answer vectors from the published
-specification", and NO SUCH HARNESS HAS EVER EXISTED IN THIS TEST TREE.** The
-sentence was inherited from the iOS twin, where the predecessor was the artefact
-being extracted and parity was the right first question. What every wave here
-actually lands behind is a SPEC-DERIVED ORACLE: the 94-vector published
-known-answer corpus, held byte-identical to the twin's copy and pinned by
-SHA-256 in `SpecVectorCorpusTest`, plus the three SHA-256-pinned shared
-artefacts and a transport-level ceremony test. That is a STRONGER bar and not a
-relaxation, and the reason is the same objection this repository already applies
-one level down: **a symmetric-agreement test is blind to a shared defect.** The
-predecessor is a translation of an upstream whose defects are itemised in
-`war-council.yaml`, so agreeing with it byte for byte would have certified them.
-The PROOF LADDER there now says this in the same words.
+**What everything here lands behind is a SPEC-DERIVED ORACLE, and deliberately
+not a byte-parity harness against the predecessor.** The published known-answer
+corpus is held byte-identical to the twin's copy and pinned by SHA-256 in
+`SpecVectorCorpusTest`, beside the three SHA-256-pinned shared artefacts and a
+transport-level ceremony test. That is a STRONGER bar than parity, not a
+relaxation, and the reason is the objection this repository already applies one
+level down: **a symmetric-agreement test is blind to a shared defect.** The
+predecessor is a translation of an upstream whose defects are itemised, so
+agreeing with it byte for byte would have certified them.
+`docs/ENGINEERING-DECISIONS.md` §12 states what the corpus pins and what it
+cannot prove.
 
-**There are no stubs left.** The column is kept because a later wave may add one,
+**There are no stubs left.** The column is kept because one may be added later,
 and because `NotYetPortedTest` is the mechanism that stops one being left behind
 by accident.
 

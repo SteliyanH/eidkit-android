@@ -1,28 +1,24 @@
 # The host owns the reader session
 
-**Status:** this document describes the integration this library is designed
-around, and **the transports it names are implemented.** This line used to read
-"scaffolded, not implemented", which was true when it was written and stopped
-being true when the two transports landed — a status line telling a host the
-library does not work is the most expensive kind of stale record, because the
-reader stops before reaching anything else. `NFCCardTransport` speaks to
-`IsoDep` and `CCIDCardTransport` speaks USB CCID, both through a seam thin
+Both transports named here are implemented. `NFCCardTransport` speaks to
+`IsoDep` and `CCIDCardTransport` speaks USB CCID, each through a seam thin
 enough that every decision above it runs on a plain JVM against a fake; what
 still needs a device is listed in each transport's KDoc and is about ten lines,
 none of it a decision. **No real card has touched this code**, which is the
-limitation that does still stand — see `war-council.yaml`, PROOF LADDER. See
-`docs/API-NAMES.md` for the per-type ledger.
+limitation that does stand. [`API-NAMES.md`](API-NAMES.md) is the per-type
+contract.
 
 EIDKit owns no `IsoDep`, no `NfcAdapter`, no `UsbManager` and no `Activity`. It
 declares no permission and no hardware feature in its manifest — a library that
 declared them would silently widen the manifest of every application depending
 on it. The application obtains a live handle and hands it over.
 
-This is what the predecessor Android application always did, and
-`EIDREADER_LIBRARY_ARCHITECTURE.md` calls that abstraction — one method,
-`transceiveData` — genuinely good. Session ownership was added by the iOS
-extraction and has been given back on both platforms. The iOS twin documents the
-same shape in its own `docs/HOST-NFC-SESSION.md`, with an
+**Why it is this way.** A reader session needs an `Activity`, a lifecycle and a
+cancel button, and your application already has all three. More to the point, a
+session the library owned would be the one component in it that no test could
+execute against the real thing — and a component the platform makes untestable
+does not belong in a library whose whole claim is that it is verified. The iOS
+twin documents the same shape in its own `docs/HOST-NFC-SESSION.md`, with an
 `NFCTagReaderSessionDelegate` where this one has an `NfcAdapter.ReaderCallback`.
 
 ## The shape
@@ -62,7 +58,7 @@ Identical to iOS, and stated in the same words on purpose.
 | connect | and report the failure if it does not come up |
 | end reader mode on error | `disableReaderMode`, and close the `IsoDep` |
 | the user-cancel path | and **cancel the awaiting coroutine**; nothing else will |
-| report before tearing down | **funnel every outcome through one first-wins report.** A host that reports the outcome from two places reports twice. This is the exactly-once obligation, and it is eight lines here instead of the state machine iOS deleted. |
+| report before tearing down | **funnel every outcome through one first-wins report.** A host that reports the outcome from two places reports twice. This is the exactly-once obligation, and at this size it is eight lines. |
 
 ## One operation at a time
 

@@ -29,31 +29,63 @@ the card, that is an edit to a data file in your application — not a release o
 this library.
 
 This is the Kotlin twin of
-[`eidkit-ios`](https://github.com/SteliyanH/eidkit-ios). The two are
-meant to read as translations of each other: `docs/API-NAMES.md` in the iOS
-repository is the binding contract for both, and `docs/API-NAMES.md` here is the
-ledger saying how far this side has got.
+[`eidkit-ios`](https://github.com/SteliyanH/eidkit-ios). The two are meant to
+read as translations of each other, and
+[`docs/API-NAMES.md`](docs/API-NAMES.md) is the contract that binds them —
+every public type and method name, and every place the two deliberately differ.
+
+> **Status: pre-release. Not proven against a card.**
+> See [Limits](#limits) before using this for anything.
 
 ---
 
-## STATUS — READ THIS BEFORE ANYTHING ELSE
+## What it does
 
-**This section used to say "THIS IS A SCAFFOLD … nothing is implemented … every
-body raises `NotImplementedError`". That stopped being true and the paragraph
-did not move.** The port is complete: no `TODO()` and no `NotImplementedError`
-remain in either module's main source, and `NotYetPortedTest` says so in its own
-words — the scaffold has run out, and the file now holds only the assertions
-that outlive the port. The full suite runs green under `./gradlew test`; how many
-tests that is, is asserted by CI rather than written here, because a count in a
-README is a claim that goes stale in silence.
+- **PACE** (BSI TR-03110), **Generic Mapping only**, **elliptic-curve key
+  exchange** over NIST and Brainpool curves, with the parameters read from
+  `EF.CardAccess` at runtime.
+- **Secure messaging** (ICAO Doc 9303): the protected data objects and the send
+  sequence counter, installed once when PACE succeeds and applied to every
+  command after that.
+- **Operations**: sign a challenge, change a PIN, unblock with a PUK, read a
+  certificate and its chain — each declared as a step list in the profile.
+- **Two transports**: contactless over `IsoDep`, and **USB CCID readers**, which
+  iOS has no counterpart for.
 
-A false "do not depend on this" is the warning people learn to ignore, so it is
-corrected rather than softened. The real limits are narrower and harder:
+## What it does not do
+
+- No passport data groups, no document security object, no passive
+  authentication.
+- **No finite-field PACE.** The key exchange is elliptic-curve only. A declared
+  scope boundary, not an unfinished branch: a card offering only finite-field
+  Diffie-Hellman is rejected with an error that says exactly that.
+- No Chip Authentication, Terminal Authentication or Integrated Mapping.
+- **No PACE-CAM**, and a card offering it is refused rather than downgraded —
+  see below.
+
+## Where to go next
+
+Five documents, one question each.
+
+| Document | Answers |
+|---|---|
+| [`docs/POSITIONING.md`](docs/POSITIONING.md) | what this is, what else exists, and why none of it does this |
+| [`docs/CARD-PROFILE.md`](docs/CARD-PROFILE.md) | how to write the profile your card needs, field by field |
+| [`docs/HOST-NFC-SESSION.md`](docs/HOST-NFC-SESSION.md) | how to own the reader session, on NFC and on USB |
+| [`docs/ENGINEERING-DECISIONS.md`](docs/ENGINEERING-DECISIONS.md) | why the surprising parts are shaped the way they are |
+| [`docs/API-NAMES.md`](docs/API-NAMES.md) | the public surface, as a contract binding both platforms |
+
+## Limits
+
+The whole library is implemented — there is no stub and no `NotImplementedError`
+in either module's main source — and the suite runs green under `./gradlew
+test`. How many tests that is, is asserted by CI rather than written here,
+because a count in a README is a claim that goes stale in silence. What is
+actually unproven is narrower and harder:
 
 * **No real card has ever touched this code.** A green CI run is not card proof
   and must never be described as one. Proof against a real card, run through a
-  consuming application, is the bar for a tagged release — `war-council.yaml`,
-  PROOF LADDER.
+  consuming application, is the bar for a tagged release.
 * **Nothing is published.** No remote, no tag, no artifact.
 * **What needs a device has no device test.** `NFCCardTransport` and
   `CCIDCardTransport` live in `eidkit-android` behind the `NFCLink` and
@@ -64,8 +96,65 @@ corrected rather than softened. The real limits are narrower and harder:
   thread-safety contract rests on review and `ThreadSafetyContractTest`. That is
   a genuinely weaker position than the iOS twin's, and it is stated rather than
   implied to be parity.
+* **No Chip Authentication, Terminal Authentication or Passive Authentication**,
+  no finite-field PACE, and no passport data groups. Each is a declared boundary
+  with a refusal a caller can see —
+  [`docs/POSITIONING.md`](docs/POSITIONING.md) has the reasoning for each.
 
 ---
+
+## Use
+
+Nothing is published yet, so there is no dependency coordinate to paste. Build
+the two modules from source: `eidkit-core` is the plain Kotlin/JVM library you
+write against, and `eidkit-android` carries the two platform transports. Depend
+on both unless you are supplying your own transport.
+
+```kotlin
+// The profile comes from YOUR assets. There is no default and no discovery.
+val profile = assets.open("card-profiles/my-card.json").use {
+    CardProfileLoader.load(it)
+}
+
+// Fail at launch, not with a card against the phone.
+profile.validate(
+    requiringOperations = listOf(
+        StandardOperation.establishSession,
+        StandardOperation.signChallenge,
+    ),
+)
+require(profile.cardIdentifier != CardProfileLoader.templateCardIdentifier) {
+    "no card profile was shipped with this build"
+}
+
+// YOUR APP OWNS THE READER SESSION. EIDKit is handed a handle you already
+// connected. See docs/HOST-NFC-SESSION.md for the complete host, which is where
+// the connect, the single-card check, the cancel path and the teardown live.
+// One connection carries ONE operation at a time; a second concurrent one is
+// refused with TransportError.SessionAlreadyInProgress.
+val reader = EIDReader(profile, DirectCardConnection(NFCCardTransport(isoDep)))
+
+try {
+    // `digest` defaults to SigningDigest.default, which is sha256. It is what
+    // your verifier must recompute over the challenge's UTF-8 octets;
+    // SigningDigest cannot name SHA-1.
+    val signed = reader.signChallenge(challenge, pin, can, CardKeyType.rsa)
+    send(signed.signatureBase64, signed.certificateBase64)
+} catch (e: CardError.WrongPin) {
+    // Typed, with the retry counter intact. Never match on an error's text.
+    showRetryCounter(e.attemptsLeft)
+} catch (e: CardError.AuthenticationMethodBlocked) {
+    showBlocked()
+}
+```
+
+The loader is strict. An unknown field, a missing required field, a bad
+enumeration value, an unsupported `schemaVersion` or a reference to something
+nothing defines is a hard failure **at load**, so a malformed profile never
+reaches a card. Profiles load from bytes or streams only: there is no
+URL-taking loader and no indirection to add network loading behind. Treat a
+profile as code for review purposes — one that redirects which file a
+certificate is read from is security-relevant.
 
 ## Two behaviours to know before you choose this library
 
@@ -97,38 +186,23 @@ prepended, this library constructs no DigestInfo, and no encoding is applied to
 the challenge first — your verifier recomputes the same digest over the same
 octets.
 
-**THAT SENTENCE IS A CHECKED CLAIM AND NOT A GOAL, AND IT WAS THE OTHER WAY ROUND
-UNTIL RECENTLY.** It is a statement about a step list the PROFILE writes, made by
-the library that runs it. Three profiles could satisfy every rule the loader had
-and break it completely: one that hashed AFTER the signing command, so the card
-signed bytes an earlier step had read off a card file; one with no `pso` at all,
-returning a `generalAuthenticate` over the holder's PIN as the signature; and one
-that returned bytes off a card file directly. `CardProfileLoader` now binds the
-OUTPUT — the step that writes the key this method returns must be the signing
-command, must send this library's own digest of the challenge, and must run after
-that digest is computed — so the sentence above is refused at load rather than
-hoped for. `eidkit-core/.../profile/ProfileRefusals.kt` states the five
-conditions and what each one is for.
-
-WHAT IT STILL DOES NOT SAY IS WHICH PSO OPERATION THE PROFILE ASKS FOR. P1 and P2
-come from the profile, and this library will not read meaning into a card's
-parameter bytes — that is the same boundary it holds everywhere else. The value
-sent is bound; the instruction it is sent with is the profile's.
-
-```kotlin
-// `digest` defaults to SigningDigest.default, which is sha256.
-val signed = reader.signChallenge(challenge, pin, can, CardKeyType.rsa)
-```
+**That is a checked claim, not a goal.** The step list is written by the
+PROFILE, so the loader binds the output: the step producing the value you get
+back must be the signing command, must send this library's own digest of the
+challenge, and must run after that digest is computed. A profile that hashes
+afterwards, or returns bytes read off a card file, is refused at load.
+[`docs/ENGINEERING-DECISIONS.md`](docs/ENGINEERING-DECISIONS.md) §11 has the
+three profiles that argument exists to reject, and the one thing it still does
+not bind.
 
 **SHA-256 is the floor, and the floor is the TYPE rather than a check.**
 `SigningDigest` has three entries — `sha256` (the default), `sha384`, `sha512` —
-and **no `sha1`**, so a SHA-1 signature cannot be asked for. It used to be derived
-from the negotiated PACE cipher through ICAO 9303-11 §9.7.1, which is a
-key-derivation rule and is correct where it lives; it selects SHA-1 for
-Triple-DES and AES-128, the commonest configuration in the field. A qualified
-signing key was therefore signing a SHA-1 digest, chosen by an object identifier
-read out of `EF.CardAccess` — the untrusted peer. Key derivation still follows
-§9.7.1 unchanged; the two are decoupled, not merged.
+and **no `sha1`**, so a SHA-1 signature cannot be asked for. Do not confuse this
+with key derivation, which still follows ICAO 9303-11 §9.7.1 unchanged: that rule
+selects SHA-1 for Triple-DES and AES-128, and it is correct where it lives. The
+two are decoupled. Deriving the SIGNING digest from it would let an object
+identifier read out of `EF.CardAccess` — the untrusted peer — choose what a
+qualified signing key signs.
 
 ---
 
@@ -190,35 +264,28 @@ tools/no-card-constants.sh     # first, always, on the full history
 ./gradlew assemble
 ```
 
-### The constants gate, and a sentence about the iOS twin that had to go
+### No card constants
 
-This repository is public, so it must carry no card knowledge. It enforces that
-by forbidding the **shape** — an unexplained multi-byte literal in library
+This repository is public and carries no card-specific identifier, credential
+reference or status-word reinterpretation — not in code, tests, fixtures, docs,
+comments or commit messages. **The rules forbid a SHAPE, not a list of values.**
+`tools/card-constants.rules` names no card constant at all: it describes the
+shapes card knowledge takes — an unexplained multi-byte literal in library
 source, a line binding a key reference to any byte, a card-specific meaning
-written in prose. It therefore names nothing, and it also catches the constants
-of a card nobody wrote a rule for.
-
-**This section used to say the iOS twin "enforces that with a denylist naming
-the real identifiers".** That was true when it was written and has been false
-since the purge. The iOS rules file WAS a denylist; the scanner excluded that
-file from its own scan; the complete card specification therefore sat in a
-published repository inside the guard meant to prevent exactly that; and the
-rules there were rewritten to forbid the shape, as they do here. Both
-repositories now name nothing. Leaving the sentence standing was worse than an
-ordinary stale line — a public repository telling readers that its sibling
-contains real card identifiers is an invitation to go and look.
+written in prose. That is strictly stronger for the property that matters,
+because it catches the constants of a card nobody wrote a rule for, and because
+a denylist has to name what it forbids and so becomes the leak it was built to
+prevent. A private denylist can still be supplied from outside the repository
+through `EIDKIT_EXTRA_RULES`, and it is applied to every record without
+exception. The iOS twin holds the identical position.
 
 The cost is friction: every legitimate ISO 7816-4 byte needs one line of
 justification, an inline `spec-cite` marker or an allowlist entry naming the
-exact path and the exact value. On the founding tree that is four markers and
-four entries across fifty files.
+exact path and the exact value.
 
-It proves itself against two corpora of invented values before it will scan
-anything, and it fails closed on every missing input. Both properties were earned
-rather than assumed: the corpus caught the bare-hex pass firing on the English
-word `header`, and the record floor caught `git ls-files -z` being read into a
-bash variable — which cannot hold a NUL byte, so the scan read nothing and would
-otherwise have printed "clean".
+The scanner proves itself against two corpora of invented values before it will
+scan anything, and it fails closed on every missing input rather than reporting
+a clean scan that read nothing.
 
 ---
 
