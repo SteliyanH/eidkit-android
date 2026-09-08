@@ -667,11 +667,11 @@ recorded after the table, and it is not byte-parity against the predecessor.
 | finite-field PACE | **deliberately out of scope**, declared in KDoc on `PACEHandler` |
 
 Everything in this section is checked against `Fixtures/spec-known-answer-vectors.json`,
-the 94-vector corpus held byte-identical to the eidkit-ios copy and pinned by
-SHA-256 in `SpecVectorCorpusTest`.
+the published known-answer corpus, held byte-identical to the eidkit-ios copy
+and pinned by SHA-256 in `SpecVectorCorpusTest`.
 
-**Three return types differ from the scaffold, and each is recorded here rather
-than in the contract, because the contract names methods and not types:**
+**Three return types differ from the twin, and each is recorded here rather than
+in the contract, because the contract names methods and not types:**
 
 1. `SecureMessagingSessionKeyGenerator.deriveKey` returns `ByteArray`, not
    `SecretKey`. Every consumer is a byte-level primitive; a `SecretKeySpec` needs
