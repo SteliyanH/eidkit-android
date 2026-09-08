@@ -200,3 +200,14 @@ keyReferenceBinding|Schema/card-profile.schema.json|EC|Two hex-looking character
 unexplainedByteRun|eidkit-core/src/test/kotlin/io/github/steliyanh/eidkit/SharedArtefactParityTest.kt|7D331A0D5E87C2EB2E7654850A44492E72589D43F271B6F0DEA35006B04B14B8|SHA-256 of Schema/card-profile.schema.json as re-pinned on 2026-09-08, taken from eidkit-ios. A 32-byte digest, not a card constant; it is the anti-drift control for a shared artefact.
 unexplainedByteRun|eidkit-core/src/test/kotlin/io/github/steliyanh/eidkit/SharedArtefactParityTest.kt|804346A32D27F22BB6402324085A849A15E53A4122ABF09F1E4B34C36C15B6A9|SHA-256 of the shipped template profile as re-pinned on 2026-09-08, taken from eidkit-ios. Same reason.
 unexplainedByteRun|eidkit-core/src/test/kotlin/io/github/steliyanh/eidkit/SharedArtefactParityTest.kt|0D81D2E8791B063B049ACFAB13EE156004DEA63749FA81E590CAB0B01C3B0F62|SHA-256 of docs/CARD-PROFILE.md, the template's field-by-field explanation, pinned for the first time on 2026-09-08 and taken from eidkit-ios. Same reason.
+
+# ── The re-pinned digests as one run, in the commit DIFF ─────────────────────
+# The same hazard the pre-rename pair entries above record, one review later. In
+# the WORKING TREE the schema and template digests are fifteen lines apart and
+# nothing joins them. In the `--unified=0` diff of the commit that re-pinned
+# BOTH, the two changed lines are adjacent and the scanner reads them as one
+# 64-byte run whose value is the two digests concatenated — a value neither
+# single-digest entry names, so neither answers it. Both halves are allowlisted
+# individually above.
+
+unexplainedByteRun|eidkit-core/src/test/kotlin/io/github/steliyanh/eidkit/SharedArtefactParityTest.kt|7D331A0D5E87C2EB2E7654850A44492E72589D43F271B6F0DEA35006B04B14B8804346A32D27F22BB6402324085A849A15E53A4122ABF09F1E4B34C36C15B6A9|The 2026-09-08 schema digest immediately followed by the 2026-09-08 template digest, as they appear on consecutive lines of the re-pin commit's diff. Two SHA-256 values of shared artefacts, each allowlisted individually above; not a card constant and not one 64-byte value.
