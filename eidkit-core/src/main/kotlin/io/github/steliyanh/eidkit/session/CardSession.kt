@@ -108,6 +108,24 @@ public class CardSession(public val profile: CardProfile, private val chain: Car
     /** Empty unless the chain was built with recording on. */
     public val transcript: List<TranscriptEntry> get() = chain.recorder?.transcript.orEmpty()
 
+    /**
+     * Tells the recorder, if there is one, that [value] is a credential.
+     *
+     * THIS IS THE PROVENANCE SEAM, AND IT REPLACED AN INSTRUCTION DENYLIST.
+     * `RecordingWrapper` used to decide what a command CONTAINED from what a
+     * command WAS — three instruction bytes, which missed every credential a
+     * profile placed in some other step, missed one of the standard's own two
+     * VERIFY encodings, and blanked bodies that carried no password at all. What a
+     * value IS, is known here and by `StepInterpreter`, and nowhere else; so it is
+     * said here rather than guessed there.
+     *
+     * A no-op when the session was not built with recording on, which is every
+     * production session.
+     */
+    internal fun markCredentialValue(value: ByteArray) {
+        chain.recorder?.redactValue(value)
+    }
+
     public val isSecureChannelEstablished: Boolean get() = chain.secureMessaging.isEstablished
 
     public fun overrideReadChunkSize(size: Int) {
@@ -398,6 +416,11 @@ public class CardSession(public val profile: CardProfile, private val chain: Car
      * one carries a secret to the card.
      */
     public suspend fun verify(credential: ProfileCredential, value: ByteArray): ResponseAPDU {
+        // [value] IS THE VERIFICATION DATA, which for a password-protected card is
+        // the password. Known here BY CONSTRUCTION — it is what this method's
+        // argument means — so the recorder is told before the command is built,
+        // rather than being left to recognise the instruction afterwards.
+        markCredentialValue(value)
         // spec-cite ISO 7816-4 §11.5.6 — the VERIFY instruction byte, with P1 at
         // zero and P2 carrying the reference of the data to be verified. The
         // REFERENCE comes from the profile's credential entry.
@@ -414,6 +437,9 @@ public class CardSession(public val profile: CardProfile, private val chain: Car
 
     /** CHANGE REFERENCE DATA. [data] carries a PIN and is copied in. */
     public suspend fun changeReferenceData(p1: Byte, p2: Byte, data: ByteArray): ResponseAPDU {
+        // [data] IS THE REFERENCE DATA BEING STORED, which is the new password.
+        // Known here by construction, for the same reason as [verify] above.
+        markCredentialValue(data)
         // spec-cite ISO 7816-8 §5.4 — the CHANGE REFERENCE DATA instruction byte.
         val command = CommandAPDU(cla = 0x00, ins = 0x24, p1 = p1, p2 = p2, data = data.copyOf(), le = null)
         return transmit(command)

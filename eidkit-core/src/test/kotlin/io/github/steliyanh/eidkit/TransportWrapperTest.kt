@@ -5,8 +5,16 @@ package io.github.steliyanh.eidkit
 
 import io.github.steliyanh.eidkit.core.StatusWord
 import io.github.steliyanh.eidkit.core.TransportError
+import io.github.steliyanh.eidkit.operations.ContextKey
+import io.github.steliyanh.eidkit.operations.StandardNativeOperations
+import io.github.steliyanh.eidkit.operations.StandardOperation
+import io.github.steliyanh.eidkit.profile.CardKeyType
+import io.github.steliyanh.eidkit.profile.OperationContext
+import io.github.steliyanh.eidkit.profile.RuntimeValue
+import io.github.steliyanh.eidkit.profile.StepInterpreter
 import io.github.steliyanh.eidkit.protocols.SecureMessaging
 import io.github.steliyanh.eidkit.protocols.SecureMessagingAlgorithm
+import io.github.steliyanh.eidkit.session.CardSession
 import io.github.steliyanh.eidkit.transport.CardTransport
 import io.github.steliyanh.eidkit.transport.CardTransportCapabilities
 import io.github.steliyanh.eidkit.transport.CardTransportChain
@@ -523,24 +531,30 @@ class TransportWrapperTest {
     // ── A transcript never carries a credential ──────────────────────────
 
     /**
-     * THE RECORDER SAW THE PIN IN THE CLEAR AND PUT IT IN A PUBLIC VALUE.
+     * THE RECORDER SEES THE PIN IN THE CLEAR AND WOULD PUT IT IN A PUBLIC VALUE.
      *
-     * It sits ABOVE [SecureMessagingWrapper] — deliberately, because that is
-     * what makes a transcript replayable — so VERIFY's data field is the PIN and
-     * CHANGE REFERENCE DATA's is the new PIN, both in plaintext, both recorded
-     * verbatim into something a host could print, serialise or upload.
+     * It sits ABOVE [SecureMessagingWrapper] — deliberately, because that is what
+     * makes a transcript replayable — so a password in a data field is plaintext
+     * by the time it gets here.
      *
      * The command the CARD receives is untouched; only the recorded copy is
      * blanked, and the length survives so the transcript stays faithful.
+     *
+     * **THE REDACTION IS BY PROVENANCE NOW, AND THIS TEST SAYS SO BY USING AN
+     * INSTRUCTION THAT WAS NEVER ON THE OLD LIST.** The recorder is told the value
+     * is a credential; what the command IS makes no difference at all.
      */
     @Test
     fun aRecordedTranscriptNeverCarriesACredential() {
         // Not a PIN and not shaped like one: an invented body this test can look
         // for afterwards, built rather than spelled so it carries no byte run.
         val secret = ByteArray(SECRET_OCTETS) { (it + 1).toByte() }
-        for (instruction in listOf(VERIFY_INSTRUCTION, CHANGE_REFERENCE_DATA_INSTRUCTION)) {
+        // One instruction the old denylist named and one it did not, so the
+        // assertion below is about the VALUE and not about the header.
+        for (instruction in listOf(MANAGE_SECURITY_ENVIRONMENT, VERIFY_INSTRUCTION)) {
             val raw = scripted(success())
             val recorder = RecordingWrapper(raw)
+            recorder.redactValue(secret)
             val command = CommandAPDU(interindustryClass, instruction, 0, 0, secret)
             runBlocking { recorder.transceive(command) }
 
@@ -558,20 +572,111 @@ class TransportWrapperTest {
     }
 
     /**
+     * **THE CASE THE DENYLIST MISSED, AND THE REASON IT HAD TO GO.**
+     *
+     * A profile is free to put `${'$'}pin` into the data field of a
+     * `generalAuthenticate` step — or a `pso`, or an `mse`. Every one of those is
+     * a different instruction from VERIFY, none was among the three the recorder
+     * knew, and the PIN went into the transcript verbatim. The library was
+     * deciding what a command CONTAINS from what a command IS.
+     *
+     * The interpreter registers the context's credentials before the first step
+     * runs, so the value is blanked in a command that is not a VERIFY at all.
+     *
+     * THIS FAILED AGAINST THE PRECEDING TREE: the PIN was in the transcript.
+     *
+     * The fixture is deliberately the smallest thing that can carry the attack —
+     * one step, whose only required field is its data — so this test names no
+     * command parameter and no file identifier.
+     */
+    @Test
+    fun aCredentialAProfilePlacesInAnotherStepIsRedactedToo() {
+        val json = """
+        {
+          "schemaVersion": "1.0",
+          "profileVersion": "1.0.0",
+          "card": { "id": "provenance", "name": "Provenance fixture" },
+          "files": {}, "fileGroups": {}, "credentials": {}, "keys": {},
+          "statusWords": {},
+          "operations": {
+            "${StandardOperation.establishSession}": { "steps": [] },
+            "leakThePin": {
+              "steps": [ { "op": "generalAuthenticate", "data": "${'$'}${ContextKey.pin}" } ]
+            }
+          }
+        }
+        """
+        val profile = Fixtures.profile(json)
+        val pin = "unlock"
+        val pinOctets = pin.toByteArray(Charsets.UTF_8)
+
+        val raw = scripted(success())
+        val chain = CardTransportChain(raw, recording = true)
+        val session = CardSession(profile, chain)
+        val interpreter = StepInterpreter(session)
+        StandardNativeOperations.register(interpreter)
+
+        val context = OperationContext(CardKeyType.rsa, mapOf(ContextKey.pin to RuntimeValue.Text(pin)))
+        // The STEP fails, because a scripted transport answering an empty body is
+        // not a well formed authentication response — and that is immaterial and
+        // deliberately not repaired. The command was built, sent and RECORDED
+        // before anything parsed the answer, which is the whole of what this test
+        // is about.
+        runCatching { runBlocking { interpreter.run("leakThePin", context) } }
+
+        // The card got the real thing — WRAPPED IN THE STANDARD'S OWN TEMPLATE,
+        // which is why the match has to be "carries" and not "equals". The data
+        // field this step produces is not the password; it CONTAINS it. A
+        // redaction that compared for equality would have missed this exactly as
+        // the instruction list did.
+        assertTrue(containsSubsequence(raw.sent.single().data!!, pinOctets))
+        // The transcript did not.
+        val recorder = chain.recorder!!
+        assertEquals(1, recorder.transcript.size)
+        assertTrue(
+            "the PIN reached the transcript through a step the old denylist did not name",
+            !containsSubsequence(recorder.transcript.single().command, pinOctets),
+        )
+    }
+
+    /**
      * A command that carries no credential is recorded EXACTLY, so the redaction
-     * is about the instruction and not about recording.
+     * is about the VALUE and not about recording.
      */
     @Test
     fun aCommandThatCarriesNoCredentialIsRecordedVerbatim() {
         val body = ByteArray(SECRET_OCTETS) { (it + 1).toByte() }
         val raw = scripted(success())
         val recorder = RecordingWrapper(raw)
-        // spec-cite ISO/IEC 7816-4 11.5.11 MANAGE SECURITY ENVIRONMENT — an
-        // instruction whose data field is a control reference template, not a
-        // password.
-        val command = CommandAPDU(interindustryClass, MANAGE_SECURITY_ENVIRONMENT, 0, 0, body)
+        recorder.redactValue(ByteArray(SECRET_OCTETS) { (it + 40).toByte() })
+        // An instruction the OLD denylist named. It is recorded verbatim now,
+        // because nothing told this recorder that its body was a password, and
+        // that is the point: the header is not evidence. The old list blanked this
+        // exchange for nothing.
+        val command = CommandAPDU(interindustryClass, VERIFY_INSTRUCTION, 0, 0, body)
         runBlocking { recorder.transceive(command) }
         assertArrayEquals(command.serialize(), recorder.transcript.single().command)
+    }
+
+    /**
+     * A credential WRAPPED in something larger is still caught, because the test
+     * is "does this data carry the value" and not "is this data the value".
+     */
+    @Test
+    fun aCredentialWrappedInAlargerBodyIsRedacted() {
+        val secret = ByteArray(SECRET_OCTETS) { (it + 1).toByte() }
+        val raw = scripted(success())
+        val recorder = RecordingWrapper(raw)
+        recorder.redactValue(secret)
+        val command = CommandAPDU(
+            interindustryClass,
+            MANAGE_SECURITY_ENVIRONMENT,
+            0,
+            0,
+            filler(size = 2) + secret + filler(size = 3),
+        )
+        runBlocking { recorder.transceive(command) }
+        assertTrue(!containsSubsequence(recorder.transcript.single().command, secret))
     }
 
     /**
@@ -585,8 +690,61 @@ class TransportWrapperTest {
         val encoded = byteArrayOf(interindustryClass, VERIFY_INSTRUCTION, 0, 0, secret.size.toByte()) + secret
         val raw = scripted(success())
         val recorder = RecordingWrapper(raw)
+        recorder.redactValue(secret)
         runBlocking { recorder.transceive(CommandAPDU.fromRawEncoding(encoded)) }
         assertTrue(!containsSubsequence(recorder.transcript.single().command, secret))
+    }
+
+    /**
+     * `CardSession.verify` KNOWS ITS ARGUMENT IS A PASSWORD, by construction, and
+     * registers it without anybody asking. So does `changeReferenceData`. This is
+     * what covers a host that drives a session directly rather than through the
+     * interpreter — the path the denylist used to be the only cover for.
+     */
+    @Test
+    fun theSessionRegistersACredentialItWasHandedByConstruction() {
+        val profile = Fixtures.profile(Fixtures.EXAMPLE_CARD)
+        val raw = scripted(success(), success())
+        val chain = CardTransportChain(raw, recording = true)
+        val session = CardSession(profile, chain)
+
+        val password = ByteArray(SECRET_OCTETS) { (it + 1).toByte() }
+        val replacement = ByteArray(SECRET_OCTETS) { (it + 60).toByte() }
+        runBlocking {
+            session.verify(profile.credential("userPin"), password)
+            session.changeReferenceData(0, 0, replacement)
+        }
+
+        val recorder = chain.recorder!!
+        assertEquals(2, recorder.transcript.size)
+        for (entry in recorder.transcript) {
+            assertTrue(!containsSubsequence(entry.command, password))
+            assertTrue(!containsSubsequence(entry.command, replacement))
+        }
+    }
+
+    /**
+     * [RecordingWrapper.reset] clears the credentials with the transcript. A
+     * recorder holding passwords for a transcript that no longer exists is paying
+     * a cost with nothing left to buy.
+     */
+    @Test
+    fun resetClearsTheCredentialsWithTheTranscript() {
+        val secret = ByteArray(SECRET_OCTETS) { (it + 1).toByte() }
+        val raw = scripted(success(), success())
+        val recorder = RecordingWrapper(raw)
+        recorder.redactValue(secret)
+        val command = CommandAPDU(interindustryClass, MANAGE_SECURITY_ENVIRONMENT, 0, 0, secret)
+        runBlocking { recorder.transceive(command) }
+        assertTrue(!containsSubsequence(recorder.transcript.single().command, secret))
+
+        recorder.reset()
+        assertTrue(recorder.transcript.isEmpty())
+        runBlocking { recorder.transceive(command) }
+        assertTrue(
+            "reset cleared the transcript but kept the credentials",
+            containsSubsequence(recorder.transcript.single().command, secret),
+        )
     }
 
     private fun containsSubsequence(haystack: ByteArray, needle: ByteArray): Boolean {

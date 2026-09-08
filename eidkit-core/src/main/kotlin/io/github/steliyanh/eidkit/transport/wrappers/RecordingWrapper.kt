@@ -38,22 +38,66 @@ public class TranscriptEntry(command: ByteArray, response: ByteArray) {
 /**
  * Records every exchange that passes through it.
  *
- * ## IT SITS ABOVE SECURE MESSAGING, AND SO IT SAW THE CREDENTIALS IN THE CLEAR
+ * ## IT SITS ABOVE SECURE MESSAGING, AND SO IT SEES THE CREDENTIALS IN THE CLEAR
  *
  * That position is deliberate — recording below secure messaging captures
  * ciphertext keyed to one ephemeral PACE session, which replays to nothing — and
- * it is also what made this dangerous. VERIFY carries the PIN in its data field
- * and CHANGE REFERENCE DATA carries the NEW PIN in its. At this layer both are
- * plaintext, so every recorded run put them into a public value a host could
- * print, serialise or upload; a transcript is a debugging artefact and gets
+ * it is also what makes this dangerous. At this layer a password in a data field
+ * is plaintext, so every recorded run would put it into a public value a host
+ * could print, serialise or upload; a transcript is a debugging artefact and gets
  * treated as one, right up to the moment it contains a password.
  *
- * **The data field of a credential-bearing instruction is BLANKED before the
+ * **The data field of a command that carries a credential is BLANKED before the
  * entry is built.** The header, the parameters and the LENGTH survive, so the
  * transcript still shows what happened and how much of it there was; the octets
  * are replaced with zeros. The length is kept on purpose: it is already visible
  * as Lc, it is what makes the transcript structurally faithful, and hiding it
  * would mean hiding the exchange.
+ *
+ * ## HOW IT KNOWS — PROVENANCE, AND IT USED TO BE A DENYLIST
+ *
+ * THIS WAS A SET OF THREE INSTRUCTION BYTES, AND A DENYLIST IS THE SHAPE THIS
+ * PROJECT'S LAW FORBIDS. It named VERIFY, CHANGE REFERENCE DATA and RESET RETRY
+ * COUNTER, and it was wrong in both directions:
+ *
+ *  * IT MISSED WHAT THE PROFILE CAN DO. A profile may put `${'$'}pin` into the
+ *    data field of a `pso`, an `mse` or a `generalAuthenticate` step. Every one
+ *    of those is a different instruction, none was on the list, and the PIN was
+ *    recorded verbatim. The library was deciding what a command CONTAINS from
+ *    what a command IS — the same mistake, in a third place, as deciding what an
+ *    operation does from what it is named.
+ *  * IT MISSED WHAT THE STANDARD DOES. ISO 7816-4 gives VERIFY a second
+ *    instruction byte, for the form that supplies the data field differently, and
+ *    the list named only one of the two. A denylist catches the cases somebody
+ *    thought of.
+ *  * AND IT OVER-REDACTED. Any command sharing an instruction byte with the list
+ *    had its body blanked whether or not it carried a password, so a transcript
+ *    lost exchanges for no gain.
+ *
+ * It now redacts by PROVENANCE. The layers that KNOW a value is a credential say
+ * so — `CardSession.verify` and `CardSession.changeReferenceData` know it by
+ * CONSTRUCTION, because the argument they are handed IS the verification data and
+ * IS the reference data; `StepInterpreter` knows it because the value came out of
+ * the operation context under a credential's name. Each calls [redactValue], and
+ * any command whose data field CARRIES one of those octet strings is blanked,
+ * whatever its instruction byte is.
+ *
+ * **Strictly stronger, and the direction that fails safe.** A credential this
+ * recorder has not been told about is recorded — but the three paths that put one
+ * on the wire all tell it, and none can be reached without going through a method
+ * that does. A false positive costs a blanked entry, which is safe; a false
+ * negative costs a password, which is not.
+ *
+ * ## WHAT IT COSTS, SAID PLAINLY
+ *
+ * This object now HOLDS the credential octets for the life of the session, in
+ * order to recognise them. That is a real cost and it is bounded: the same octets
+ * are already resident in the `OperationContext` and in the very [CommandAPDU]
+ * about to be sent, so no new lifetime is created, the set is session-scoped,
+ * [reset] clears it with the transcript, and nothing on this type ever hands it
+ * back. The alternative — threading a provenance flag down through every
+ * command-building method — was rejected because a flag is a thing a new call
+ * site can forget, and forgetting is the failure this change exists to remove.
  *
  * A REDACTED ENTRY DOES NOT REPLAY, and cannot. [ReplayTransport] compares the
  * serialised command it is given against the one recorded, and a blanked PIN is
@@ -63,10 +107,11 @@ public class TranscriptEntry(command: ByteArray, response: ByteArray) {
  * ## THREAD SAFETY (docs/API-NAMES.md §1.1)
  *
  * This is one of the two wrappers with real mutable state, and it owes two
- * properties, both of which are IMPLEMENTED HERE rather than deferred, because
- * they are the contract and not the behaviour:
+ * properties, both IMPLEMENTED HERE rather than deferred, because they are the
+ * contract and not the behaviour:
  *
- *  1. the mutation is guarded;
+ *  1. the mutation is guarded — and that now covers the credential set as well as
+ *     the entries, both under the same [lock];
  *  2. [transcript] hands back a COPY rather than the live list, so a reader on
  *     another thread cannot watch it mutate underneath them.
  *
@@ -77,22 +122,85 @@ public class RecordingWrapper(override val base: CardTransport) : CardTransportW
     private val lock = ReentrantLock()
     private val entries = mutableListOf<TranscriptEntry>()
 
+    /**
+     * The octet strings this recorder must never write down.
+     *
+     * Registered by the layers that know a value's PROVENANCE, never inferred
+     * from a command. See the note above on why this replaced an instruction
+     * denylist and what holding these costs.
+     */
+    private val credentials = mutableListOf<ByteArray>()
+
     /** A snapshot, oldest first. Never the live list. */
     public val transcript: List<TranscriptEntry>
         get() = lock.withLock { entries.toList() }
 
-    public fun reset(): Unit = lock.withLock { entries.clear() }
+    /**
+     * Clears the transcript AND the credentials it was told about.
+     *
+     * Both, and not just the transcript: the set exists to protect the entries, so
+     * a recorder holding credentials for a transcript that no longer exists is
+     * carrying a cost with nothing left to buy.
+     */
+    public fun reset(): Unit = lock.withLock {
+        entries.clear()
+        credentials.clear()
+    }
+
+    /**
+     * Tells this recorder that [value] is a credential, so any command whose data
+     * field carries it is blanked in the transcript.
+     *
+     * CALLED BY THE LAYER THAT KNOWS, AND ONLY BY IT. `CardSession.verify` and
+     * `CardSession.changeReferenceData` know by construction; `StepInterpreter`
+     * knows because the value came out of the context under a credential's name. A
+     * host that reaches a `CardSession` command directly and puts a password
+     * somewhere this library did not expect can call it too — that is the seam for
+     * the case the library cannot see.
+     *
+     * COPIED IN. A `ByteArray` is a reference the caller still holds, and this one
+     * carries a secret this object must be able to recognise later.
+     *
+     * An empty value is ignored: it is carried by every command, so registering
+     * one would blank the whole transcript and say nothing.
+     */
+    public fun redactValue(value: ByteArray) {
+        if (value.isEmpty()) return
+        lock.withLock {
+            if (credentials.none { it.contentEquals(value) }) {
+                credentials.add(value.copyOf())
+            }
+        }
+    }
 
     /** Appends under the lock. Called by [transceive] once the exchange returns. */
     internal fun record(entry: TranscriptEntry): Unit = lock.withLock { entries.add(entry) }
 
     /**
+     * The command as it will be RECORDED — identical to the one sent, unless its
+     * data field carries a registered credential, in which case it is zeroed.
+     *
+     * Rebuilt field-wise rather than patched in place. A command that arrived
+     * pre-encoded carries its own bytes and `serialize()` returns them verbatim,
+     * so blanking anything in the parsed view alone would record the password
+     * regardless; going back through the field-wise constructor is what makes the
+     * redaction hold for both shapes.
+     */
+    internal fun redacted(command: CommandAPDU): CommandAPDU {
+        val body = command.data ?: return command
+        if (body.isEmpty()) return command
+        val secrets = lock.withLock { credentials.toList() }
+        if (secrets.none { carries(body, it) }) return command
+        return CommandAPDU(command.cla, command.ins, command.p1, command.p2, ByteArray(body.size), command.le)
+    }
+
+    /**
      * Records the exchange AFTER it succeeds.
      *
      * A failed exchange is not recorded, and that is the definition of a
-     * transcript rather than an oversight: a transcript is what
-     * [ReplayTransport] replays, and an entry with no response is one it could
-     * not answer. The failure propagates unchanged.
+     * transcript rather than an oversight: a transcript is what [ReplayTransport]
+     * replays, and an entry with no response is one it could not answer. The
+     * failure propagates unchanged.
      *
      * THE BYTES ARE SERIALISED BEFORE THE LOCK IS TAKEN. [CommandAPDU.serialize]
      * can throw, and a throwing call under a lock is a thing to avoid when it
@@ -111,52 +219,26 @@ public class RecordingWrapper(override val base: CardTransport) : CardTransportW
     private companion object {
 
         /**
-         * The instructions whose data field IS a credential.
+         * Whether [data] contains [secret] anywhere in it.
          *
-         * spec-cite ISO/IEC 7816-4 11.5.6 VERIFY — the data field is the
-         * verification data, which for a password-protected card is the password.
+         * CONTAINS, NOT EQUALS, and that is the whole reason this works where the
+         * instruction list did not. A profile is free to wrap a credential in a
+         * template, prefix it, or pad it, and the resulting data field is not
+         * equal to the password but still carries it.
          */
-        const val VERIFY = 0x20
-
-        /**
-         * spec-cite ISO/IEC 7816-8 5.4 CHANGE REFERENCE DATA — the data field is
-         * the reference data being stored, which is the new password.
-         */
-        const val CHANGE_REFERENCE_DATA = 0x24
-
-        /**
-         * spec-cite ISO/IEC 7816-8 5.5 RESET RETRY COUNTER — the data field
-         * carries the resetting code and, in the form that sets one, the new
-         * reference data.
-         *
-         * LISTED THOUGH THIS LIBRARY NEVER EMITS IT. The step vocabulary has no
-         * spelling for it, but a host may register a native operation that
-         * reaches `CardSession` directly, and "which instructions carry a
-         * password" is a fact about ISO 7816 rather than about this library's
-         * step kinds.
-         */
-        const val RESET_RETRY_COUNTER = 0x2C
-
-        /** The three above, as the set [redacted] consults. */
-        val CREDENTIAL_BEARING_INSTRUCTIONS = setOf(VERIFY, CHANGE_REFERENCE_DATA, RESET_RETRY_COUNTER)
-
-        /**
-         * The command as it will be RECORDED — identical to the one sent, unless
-         * it carries a credential, in which case the data field is zeroed.
-         *
-         * Rebuilt field-wise rather than patched in place. A command that arrived
-         * pre-encoded carries its own bytes and `serialize()` returns them
-         * verbatim, so blanking anything in the parsed view alone would record
-         * the password regardless; going back through the field-wise constructor
-         * is what makes the redaction hold for both shapes.
-         */
-        fun redacted(command: CommandAPDU): CommandAPDU {
-            val instruction = command.ins.toInt() and 0xFF
-            if (instruction !in CREDENTIAL_BEARING_INSTRUCTIONS) {
-                return command
+        fun carries(data: ByteArray, secret: ByteArray): Boolean {
+            if (secret.isEmpty() || data.size < secret.size) return false
+            for (start in 0..data.size - secret.size) {
+                if (data.regionMatches(start, secret)) return true
             }
-            val body = command.data ?: return command
-            return CommandAPDU(command.cla, command.ins, command.p1, command.p2, ByteArray(body.size), command.le)
+            return false
+        }
+
+        private fun ByteArray.regionMatches(start: Int, other: ByteArray): Boolean {
+            for (index in other.indices) {
+                if (this[start + index] != other[index]) return false
+            }
+            return true
         }
     }
 }

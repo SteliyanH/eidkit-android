@@ -7,6 +7,7 @@ import io.github.steliyanh.eidkit.core.CardError
 import io.github.steliyanh.eidkit.core.Log
 import io.github.steliyanh.eidkit.core.debug
 import io.github.steliyanh.eidkit.core.error
+import io.github.steliyanh.eidkit.operations.ContextKey
 import io.github.steliyanh.eidkit.protocols.SigningDigest
 import io.github.steliyanh.eidkit.session.CardSession
 
@@ -234,6 +235,7 @@ public class StepInterpreter(private val session: CardSession) {
             throw ProfileError.NoWriteStepToGuard(operationNamed)
         }
         session.requireCredentials(operation.requires, operationNamed)
+        markCredentials(context)
         Log.profile.debug { "running operation '$operationNamed' — ${operation.steps.size} steps" }
 
         var checkHasRun = false
@@ -265,6 +267,37 @@ public class StepInterpreter(private val session: CardSession) {
      * reach the card half-specified. Neither is redundant with the other, and
      * the cost of both is one null check.
      */
+    /**
+     * Tells the session's recorder which of this context's values are passwords,
+     * BEFORE any step runs.
+     *
+     * ## WHY THE INTERPRETER AND NOT THE TRANSPORT
+     *
+     * `RecordingWrapper` used to recognise a credential by the command's
+     * INSTRUCTION BYTE — a denylist of three. It missed the case that matters most
+     * here: a profile is free to put `${'$'}pin` into the data field of a `pso`, an
+     * `mse` or a `generalAuthenticate` step, and those are different instructions
+     * that were not on any list. Only this layer knows that the octets a step is
+     * about to send came out of the context under a credential's name, so only
+     * this layer can say so.
+     *
+     * ## WHICH NAMES
+     *
+     * The union of [ContextKey.credentialBearing] — the names this library's own
+     * conveniences write a password under — and the PROFILE'S OWN credential
+     * names, because `verify` and the `pace` native look their password up under
+     * the credential's name and a profile chooses those freely.
+     *
+     * Registering a name that happens to hold something harmless costs a blanked
+     * transcript entry. Missing one costs a password. The union is the direction
+     * that fails safe.
+     */
+    private fun markCredentials(context: OperationContext) {
+        for (name in ContextKey.credentialBearing + session.profile.credentials.keys) {
+            context[name]?.bytesValue?.let { session.markCredentialValue(it) }
+        }
+    }
+
     private suspend fun run(step: ProfileStep, context: OperationContext) {
         when (step.kind) {
             ProfileStepKind.select -> {
