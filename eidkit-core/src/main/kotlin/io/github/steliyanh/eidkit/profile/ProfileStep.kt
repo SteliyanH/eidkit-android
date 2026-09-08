@@ -225,8 +225,13 @@ public enum class ProfileStepKind(public val wireValue: String) {
  * `native`, `expectSw`, `onSw`.
  *
  * THREAD SAFETY: safe to publish. All `val`, read-only collections.
+ *
+ * THE CONSTRUCTOR IS `internal`, matching the twin and for the reason given at
+ * length on [CardProfile]: a step is what the load-time refusals inspect, so a
+ * public way to build one is a way past all of them. A step is obtained by
+ * loading a profile.
  */
-public class ProfileStep(
+public class ProfileStep internal constructor(
     public val kind: ProfileStepKind,
     /** The profile's name for the file this step acts on. */
     public val file: String? = null,

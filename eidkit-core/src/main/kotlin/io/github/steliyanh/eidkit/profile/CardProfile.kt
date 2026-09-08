@@ -57,7 +57,7 @@ public enum class CardKeyType(public val wireValue: String) {
 }
 
 /** A file the profile can reach, by whatever name the profile gave it. */
-public class ProfileFile(
+public class ProfileFile internal constructor(
     public val name: String,
     public val mode: FileSelectionMode,
     identifier: ByteArray,
@@ -70,7 +70,7 @@ public class ProfileFile(
 }
 
 /** A credential the profile declares, and the reference the card knows it by. */
-public class ProfileCredential(
+public class ProfileCredential internal constructor(
     public val name: String,
     public val kind: CredentialKind,
     public val keyReference: Byte,
@@ -78,15 +78,18 @@ public class ProfileCredential(
 )
 
 /** One key slot: the reference byte and the signature length it produces. */
-public class ProfileKeySlot(public val reference: Byte, public val signatureLength: Int)
+public class ProfileKeySlot internal constructor(public val reference: Byte, public val signatureLength: Int)
 
 /** A named key, with one slot per [CardKeyType] the card offers. */
-public class ProfileKey(public val name: String, public val slots: Map<CardKeyType, ProfileKeySlot>) {
+public class ProfileKey internal constructor(
+    public val name: String,
+    public val slots: Map<CardKeyType, ProfileKeySlot>,
+) {
     public fun slot(keyType: CardKeyType): ProfileKeySlot? = slots[keyType]
 }
 
 /** A named operation: a list of steps, and what must be established first. */
-public class ProfileOperation(
+public class ProfileOperation internal constructor(
     public val name: String,
     public val requires: List<String>,
     public val steps: List<ProfileStep>,
@@ -109,8 +112,52 @@ public class ProfileOperation(
  * value or a read-only collection.
  *
  * @throws ProfileError from every accessor below.
+ *
+ * ## THE CONSTRUCTOR IS UNREACHABLE, AND THAT IS A CORRECTION
+ *
+ * It was public. Every load-time invariant this library holds — the refusal of a
+ * preamble that may mutate, the refusal of a write in an operation the library
+ * says does not write, the signing floor, the acyclic `under` check, referential
+ * integrity, the schema version — is enforced by [CardProfileLoader] and by
+ * nothing else. A public constructor is a second door into the same room with no
+ * lock on it: a host could assemble the exact profile the loader exists to refuse
+ * and hand it to `EIDReader`, and every one of those checks would simply not have
+ * happened.
+ *
+ * THE iOS TWIN NEVER HAD THAT DOOR. Swift makes a memberwise initialiser internal
+ * unless it is written out, so the twin's equivalent has always been unreachable
+ * from outside the module — not by design, but the property held. The asymmetry
+ * meant a profile invariant was a guarantee on one platform and a convention on
+ * the other, which is exactly the class of divergence this library exists to
+ * delete.
+ *
+ * ## WHY `private` AND A FACTORY, AND NOT SIMPLY `internal`
+ *
+ * BECAUSE `internal` IS NOT A GUARANTEE ON THIS PLATFORM AND IS ONE ON THE TWIN,
+ * AND THAT DIFFERENCE WAS MEASURED RATHER THAN ASSUMED. Kotlin compiles an
+ * `internal` constructor to a PUBLIC JVM constructor — `javap` on the class file
+ * shows it — so `internal` stops a Kotlin consumer and does nothing whatever to a
+ * Java one, who may write `new CardProfile(...)` and walk past every check above.
+ * Swift's `internal` has no such hole. Mirroring the KEYWORD would therefore have
+ * mirrored the appearance of the property and not the property, which is the
+ * failure mode `docs/API-NAMES.md` rule 1 exists to name.
+ *
+ * So the primary constructor is `private` — genuinely absent from the class's
+ * public JVM surface, which `ProfileVisibilityTest` asserts by reflection rather
+ * than by reading — and [of] is the `internal` way in, name-mangled by the
+ * compiler as internal functions are. A profile is built by LOADING one. That is
+ * the only way in, on both platforms.
+ *
+ * ## THE OTHER PROFILE TYPES ARE `internal constructor`, AND THAT IS ENOUGH
+ *
+ * [ProfileFile], [ProfileCredential], [ProfileKeySlot], [ProfileKey],
+ * [ProfileOperation] and [ProfileStep] get the Kotlin-level parity and not the
+ * private-constructor treatment, deliberately and not from fatigue: none of them
+ * can be handed to `EIDReader`. The only thing that can is a [CardProfile], and it
+ * cannot be assembled at all. Closing the door that leads somewhere is the fix;
+ * closing six that lead nowhere would be ceremony.
  */
-public class CardProfile(
+public class CardProfile private constructor(
     public val schemaVersion: String,
     public val profileVersion: String,
     public val cardIdentifier: String,
@@ -188,5 +235,39 @@ public class CardProfile(
     public companion object {
         /** The schema range this library accepts. Anything else is rejected AT LOAD. */
         public const val supportedSchemaVersions: String = "1.x"
+
+        /**
+         * The ONLY way to build one, and it is `internal` so that way is
+         * [CardProfileLoader].
+         *
+         * It exists because the primary constructor is `private` rather than
+         * `internal`; see the note on this class for the measurement that forced
+         * that choice. Nothing here validates: this is the assembly step the
+         * loader reaches after it has finished refusing.
+         */
+        @Suppress("LongParameterList")
+        internal fun of(
+            schemaVersion: String,
+            profileVersion: String,
+            cardIdentifier: String,
+            cardName: String,
+            files: Map<String, ProfileFile>,
+            fileGroups: Map<String, List<String>>,
+            credentials: Map<String, ProfileCredential>,
+            keys: Map<String, ProfileKey>,
+            statusWords: StatusWordTable,
+            operations: Map<String, ProfileOperation>,
+        ): CardProfile = CardProfile(
+            schemaVersion,
+            profileVersion,
+            cardIdentifier,
+            cardName,
+            files,
+            fileGroups,
+            credentials,
+            keys,
+            statusWords,
+            operations,
+        )
     }
 }

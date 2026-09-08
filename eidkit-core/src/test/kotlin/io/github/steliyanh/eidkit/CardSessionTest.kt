@@ -97,8 +97,17 @@ class CardSessionTest {
         return Pair(CardSession(profile, transport), transport)
     }
 
-    /** The same profile, with one operation of one step, so a step can be driven. */
-    private fun profileRunning(step: ProfileStep, base: CardProfile = profile): CardProfile = CardProfile(
+    /**
+     * The same profile, with one operation of one step, so a step can be driven.
+     *
+     * THROUGH `CardProfile.of`, WHICH IS `internal`, because the constructor is
+     * now `private`: a consumer cannot assemble a profile by hand and walk past
+     * the loader's refusals (`ProfileVisibilityTest`). This suite lives in the
+     * same module, so it may — and it is the only thing in the repository that
+     * does, deliberately: it is building a one-step profile in order to drive one
+     * step, not to evade a check.
+     */
+    private fun profileRunning(step: ProfileStep, base: CardProfile = profile): CardProfile = CardProfile.of(
         schemaVersion = base.schemaVersion,
         profileVersion = base.profileVersion,
         cardIdentifier = base.cardIdentifier,

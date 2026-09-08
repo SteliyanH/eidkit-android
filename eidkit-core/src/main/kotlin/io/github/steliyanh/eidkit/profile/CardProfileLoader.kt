@@ -84,7 +84,7 @@ public object CardProfileLoader {
         val card = root.cursor("card")
         card.requireOnly(setOf("id", "name"))
 
-        val profile = CardProfile(
+        val profile = CardProfile.of(
             schemaVersion = schemaVersion,
             profileVersion = profileVersion,
             cardIdentifier = card.cursor("id").string(),
