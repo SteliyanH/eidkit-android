@@ -22,13 +22,25 @@
 # Rules: unexplainedByteRun, proseByteRun, keyReferenceBinding,
 #        fileIdentifierBinding, statusWordOverride, namedCard
 #
-# (No entries. Every exemption currently needed is an inline spec-cite marker,
-# which is the preferred form because it sits next to the bytes it explains.)
+# HOW MANY ENTRIES THIS FILE HOLDS IS DELIBERATELY NOT WRITTEN IN IT.
+# This header said "(No entries. Every exemption currently needed is an inline
+# spec-cite marker …)" while the file held dozens of them, and the section
+# headings below counted their own blocks in prose beside lists that grow. Every
+# one of those numbers was true on the day it was typed. A count in a comment
+# next to a list is a defect with a delay on it, and the iOS twin's NOTICE
+# carried the identical failure twice — in the document that certifies the whole
+# repository's claims. Run
+#
+#     tools/measure-citations.sh
+#
+# which counts the entries here and the inline markers in the source tree and
+# prints the date it measured them. DO NOT COPY ITS OUTPUT BACK INTO THIS FILE.
 
 # ── Entries ───────────────────────────────────────────────────────────────
-# Four. Each names one path and one value, and says why that value is not card
-# material. Prefer an inline `spec-cite` marker to anything here; these four are
-# cases where no marker is possible or where the marker would be wrong.
+# Each names one path and one value, and says why that value is not card
+# material. Prefer an inline `spec-cite` marker to anything here; the entries in
+# this first block are cases where no marker is possible or where the marker
+# would be wrong.
 
 keyReferenceBinding|Schema/card-profile.schema.json|BE|Two hex-looking characters inside the English word "byte" in a prose description of the reference syntax. Not a value; there is no value on that line. The schema has a stricter control of its own — SharedArtefactParityTest pins its SHA-256 against the eidkit-ios copy, so any edit fails the build.
 keyReferenceBinding|eidkit-core/src/test/kotlin/io/github/steliyanh/eidkit/MirroredNamesTest.kt|EC|The wire string "ec" — the NAME of a key TYPE, which is quoted two-character hex by coincidence. CardKeyType deliberately carries no reference byte at all; the test on that line asserts exactly that.
@@ -36,7 +48,7 @@ unexplainedByteRun|eidkit-core/src/test/kotlin/io/github/steliyanh/eidkit/Shared
 unexplainedByteRun|eidkit-core/src/test/kotlin/io/github/steliyanh/eidkit/SharedArtefactParityTest.kt|8650CB15EF3DD1F1E9DC025234E476985FA226F41279EBCC39C9C2CC7BE7C251|SHA-256 of the shipped empty template profile, taken from eidkit-ios. Same reason.
 
 # ── The profile fixture ───────────────────────────────────────────────────
-# Six. Every one of them is a value INVENTED for
+# Every one of them is a value INVENTED for
 # eidkit-core/src/test/kotlin/io/github/steliyanh/eidkit/TestSupport.kt, in a profile for
 # a card that does not exist, and none appears anywhere else in this
 # repository. They are here rather than behind a `spec-cite` marker because a
@@ -48,8 +60,11 @@ unexplainedByteRun|eidkit-core/src/test/kotlin/io/github/steliyanh/eidkit/Shared
 # line it names.
 #
 # The fixture uses ONE multi-byte identifier and single-byte values everywhere
-# else, so that this list stays short enough to read. A seventh entry appearing
-# here is a question to ask, not a line to add.
+# else, so that this list stays short enough to read. AN ENTRY ADDED TO THIS
+# BLOCK IS A QUESTION TO ASK, NOT A LINE TO ADD — stated as a rule rather than
+# as a threshold, because the threshold this sentence used to name ("a seventh")
+# was a number in a comment beside a list, which is the thing the header above
+# is about.
 
 unexplainedByteRun|eidkit-core/src/test/kotlin/io/github/steliyanh/eidkit/TestSupport.kt|FA11|An invented two-byte file identifier in the fictional example profile. It exists so the loader's hexadecimal parsing is exercised on more than one byte; no card is known to use it and nothing outside that fixture refers to it.
 unexplainedByteRun|eidkit-core/src/test/kotlin/io/github/steliyanh/eidkit/TestSupport.kt|6F01|An invented status word that the fictional profile gives a name of its own, proving the profile-defined mapping mechanism works. The MECHANISM is the library's; the meaning is the profile's, and this one belongs to no card.
