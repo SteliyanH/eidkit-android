@@ -98,6 +98,14 @@ class SharedArtefactParityTest {
      * this document exists for. The same edit documents the RETURN-TIME
      * provenance check, which is the other thing an author will meet as a refusal
      * and could not otherwise look up.
+     *
+     * RE-PINNED AGAIN when the document gained "The grammar of a reference name".
+     * That section is the SINGLE statement of a grammar four source files now
+     * cite — both loaders and both step interpreters — and it exists because the
+     * two platforms' split functions disagreed about empty dotted components, so
+     * one profile chose a different resolution branch on each platform. A grammar
+     * stated in one document and cited from four places is exactly the kind of
+     * shared artefact this pin exists to keep from drifting apart.
      */
     @Test
     fun theExplanationIsSharedToo() {
@@ -105,7 +113,7 @@ class SharedArtefactParityTest {
         assertNotNull("the profile document must ship in this repository", document.exists().takeIf { it })
         assertEquals(
             "docs/CARD-PROFILE.md no longer matches eidkit-ios. Change it on both platforms in one review.",
-            "6e06d7c78f9c4e2e9fd6b1af408dd99c420aad7aab348e8b80c907baf98ea3fd",
+            "e31835064ecadc6badda996edfabfe405e03284afcccc696f3547b4b362a7292",
             sha256(document.readBytes()),
         )
     }
