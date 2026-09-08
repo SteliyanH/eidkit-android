@@ -6,17 +6,21 @@ package io.github.steliyanh.eidkit
 import io.github.steliyanh.eidkit.core.CardError
 import io.github.steliyanh.eidkit.operations.ContextKey
 import io.github.steliyanh.eidkit.operations.EIDReader
+import io.github.steliyanh.eidkit.operations.StandardNativeOperations
 import io.github.steliyanh.eidkit.operations.StandardOperation
 import io.github.steliyanh.eidkit.profile.CardKeyType
 import io.github.steliyanh.eidkit.profile.CardProfile
 import io.github.steliyanh.eidkit.profile.OperationContext
 import io.github.steliyanh.eidkit.profile.ProfileError
 import io.github.steliyanh.eidkit.profile.RuntimeValue
+import io.github.steliyanh.eidkit.profile.StepInterpreter
 import io.github.steliyanh.eidkit.protocols.CardAccess
 import io.github.steliyanh.eidkit.protocols.PACEInfo
 import io.github.steliyanh.eidkit.protocols.SecureMessagingSessionKeyGenerator
+import io.github.steliyanh.eidkit.session.CardSession
 import io.github.steliyanh.eidkit.session.CardSessionStatus
 import io.github.steliyanh.eidkit.session.DirectCardConnection
+import io.github.steliyanh.eidkit.transport.CardTransportChain
 import kotlinx.coroutines.runBlocking
 import org.bouncycastle.asn1.ASN1Integer
 import org.bouncycastle.asn1.ASN1ObjectIdentifier
@@ -413,23 +417,33 @@ class CeremonyTest {
      * reading, and on a real card exactly why one must never be committed here —
      * is asserted at the chain level in `TransportWrapperTest`, where the
      * assembled order is what is under test.
+     *
+     * DRIVEN THROUGH `CardSession` AND NOT `EIDReader`, BECAUSE THE READER NO
+     * LONGER OFFERS THE SWITCH. `recordTranscripts` exposed no transcript and
+     * captured the credentials on the way past, so it was removed; a host that
+     * wants a transcript assembles the chain, exactly as this test now does.
      */
     @Test
     fun recordingChangesNothingAboutTheCeremony() = runBlocking {
-        val recorded = card()
-        EIDReader(profile, DirectCardConnection(recorded), recordTranscripts = true).signChallenge(
-            challenge = challenge,
-            pin = personalIdentificationNumber,
-            can = null,
-            keyType = CardKeyType.rsa,
-        )
-        val plain = card()
-        EIDReader(profile, DirectCardConnection(plain), recordTranscripts = false).signChallenge(
-            challenge = challenge,
-            pin = personalIdentificationNumber,
-            can = null,
-            keyType = CardKeyType.rsa,
-        )
+        suspend fun run(recording: Boolean): SimulatedCard {
+            val card = card()
+            val session = CardSession(profile, CardTransportChain(card, recording = recording, logging = false))
+            val interpreter = StepInterpreter(session)
+            StandardNativeOperations.register(interpreter)
+            val context = OperationContext(
+                CardKeyType.rsa,
+                mapOf(
+                    ContextKey.pin to RuntimeValue.Text(personalIdentificationNumber),
+                    ContextKey.challenge to RuntimeValue.Text(challenge),
+                ),
+            )
+            interpreter.run(StandardOperation.establishSession, context)
+            interpreter.run(StandardOperation.signChallenge, context)
+            return card
+        }
+
+        val recorded = run(recording = true)
+        val plain = run(recording = false)
         assertEquals(1, recorded.completedPACERuns)
         assertEquals(
             "the same commands reached the card either way",

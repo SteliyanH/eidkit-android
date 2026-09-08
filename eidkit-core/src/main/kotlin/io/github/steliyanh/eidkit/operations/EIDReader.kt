@@ -86,14 +86,17 @@ public class CertificateChain(certificate: ByteArray, chain: List<ByteArray>) {
  * ViewModel and calls from a coroutine. Every property is a `val` of a type that
  * is itself publishable.
  *
- * @param recordTranscripts capture logical exchanges. A transcript from a real
- *   card must never be committed to this repository.
+ * ## THERE IS NO `recordTranscripts` ANY MORE
+ *
+ * ITS REMOVAL IS A FIX RATHER THAN A TIDY-UP. It switched a `RecordingWrapper`
+ * into the chain, and this class exposed NO ACCESSOR for the transcript — so the
+ * flag produced nothing a caller could read and, because the recorder sits ABOVE
+ * secure messaging, captured the PIN and the new PIN in the clear on the way
+ * past. It could only cost; it could not pay. A host that genuinely wants a
+ * transcript builds `CardSession(profile, transport, recording = true)` itself
+ * and holds the chain, which is where the recorder is reachable.
  */
-public class EIDReader(
-    public val profile: CardProfile,
-    private val connection: CardConnection,
-    private val recordTranscripts: Boolean = false,
-) {
+public class EIDReader(public val profile: CardProfile, private val connection: CardConnection) {
     /**
      * Signs [challenge] with the card's signing key.
      *
@@ -266,7 +269,7 @@ public class EIDReader(
         }
 
         connection.withTransport { transport ->
-            val session = CardSession(profile, transport, recording = recordTranscripts)
+            val session = CardSession(profile, transport)
             val interpreter = StepInterpreter(session)
             StandardNativeOperations.register(interpreter)
 

@@ -520,6 +520,83 @@ class TransportWrapperTest {
         assertTrue("inert until PACE installs keys", !chain.secureMessaging.isEstablished)
     }
 
+    // ── A transcript never carries a credential ──────────────────────────
+
+    /**
+     * THE RECORDER SAW THE PIN IN THE CLEAR AND PUT IT IN A PUBLIC VALUE.
+     *
+     * It sits ABOVE [SecureMessagingWrapper] — deliberately, because that is
+     * what makes a transcript replayable — so VERIFY's data field is the PIN and
+     * CHANGE REFERENCE DATA's is the new PIN, both in plaintext, both recorded
+     * verbatim into something a host could print, serialise or upload.
+     *
+     * The command the CARD receives is untouched; only the recorded copy is
+     * blanked, and the length survives so the transcript stays faithful.
+     */
+    @Test
+    fun aRecordedTranscriptNeverCarriesACredential() {
+        // Not a PIN and not shaped like one: an invented body this test can look
+        // for afterwards, built rather than spelled so it carries no byte run.
+        val secret = ByteArray(SECRET_OCTETS) { (it + 1).toByte() }
+        for (instruction in listOf(VERIFY_INSTRUCTION, CHANGE_REFERENCE_DATA_INSTRUCTION)) {
+            val raw = scripted(success())
+            val recorder = RecordingWrapper(raw)
+            val command = CommandAPDU(interindustryClass, instruction, 0, 0, secret)
+            runBlocking { recorder.transceive(command) }
+
+            // The card got the real thing.
+            assertArrayEquals("the card must receive the real command", secret, raw.sent.single().data)
+            // The transcript did not.
+            val recorded = recorder.transcript.single().command
+            assertTrue(
+                "the credential reached the transcript for instruction $instruction",
+                !containsSubsequence(recorded, secret),
+            )
+            // And the exchange is still there, at its real length.
+            assertEquals(command.serialize().size, recorded.size)
+        }
+    }
+
+    /**
+     * A command that carries no credential is recorded EXACTLY, so the redaction
+     * is about the instruction and not about recording.
+     */
+    @Test
+    fun aCommandThatCarriesNoCredentialIsRecordedVerbatim() {
+        val body = ByteArray(SECRET_OCTETS) { (it + 1).toByte() }
+        val raw = scripted(success())
+        val recorder = RecordingWrapper(raw)
+        // spec-cite ISO/IEC 7816-4 11.5.11 MANAGE SECURITY ENVIRONMENT — an
+        // instruction whose data field is a control reference template, not a
+        // password.
+        val command = CommandAPDU(interindustryClass, MANAGE_SECURITY_ENVIRONMENT, 0, 0, body)
+        runBlocking { recorder.transceive(command) }
+        assertArrayEquals(command.serialize(), recorder.transcript.single().command)
+    }
+
+    /**
+     * The redaction survives a command that arrived PRE-ENCODED, which is the
+     * shape `serialize()` returns verbatim and the one a naive fix would miss.
+     */
+    @Test
+    fun aPreEncodedCredentialCommandIsRedactedToo() {
+        val secret = ByteArray(SECRET_OCTETS) { (it + 1).toByte() }
+        // spec-cite ISO/IEC 7816-4 5.1 — a case 3S command: header, Lc, body.
+        val encoded = byteArrayOf(interindustryClass, VERIFY_INSTRUCTION, 0, 0, secret.size.toByte()) + secret
+        val raw = scripted(success())
+        val recorder = RecordingWrapper(raw)
+        runBlocking { recorder.transceive(CommandAPDU.fromRawEncoding(encoded)) }
+        assertTrue(!containsSubsequence(recorder.transcript.single().command, secret))
+    }
+
+    private fun containsSubsequence(haystack: ByteArray, needle: ByteArray): Boolean {
+        if (needle.isEmpty() || haystack.size < needle.size) return false
+        for (start in 0..haystack.size - needle.size) {
+            if (haystack.copyOfRange(start, start + needle.size).contentEquals(needle)) return true
+        }
+        return false
+    }
+
     // ── §1.1 — the secure messaging assertion, made this class's own ──────
 
     /**
@@ -597,6 +674,18 @@ class TransportWrapperTest {
     private companion object {
         /** spec-cite ICAO Doc 9303 part 11 §9.8.5.1 — the secure messaging class bits. */
         const val SECURE_MESSAGING_CLASS_BITS = 0x0C
+
+        /** spec-cite ISO/IEC 7816-4 11.5.6 VERIFY — the instruction byte, from the standard's table. */
+        const val VERIFY_INSTRUCTION: Byte = 0x20
+
+        /** spec-cite ISO/IEC 7816-8 5.4 CHANGE REFERENCE DATA — the instruction byte, from the standard's table. */
+        const val CHANGE_REFERENCE_DATA_INSTRUCTION: Byte = 0x24
+
+        /** spec-cite ISO/IEC 7816-4 11.5.11 MANAGE SECURITY ENVIRONMENT — the instruction byte. */
+        const val MANAGE_SECURITY_ENVIRONMENT: Byte = 0x22
+
+        /** A body LENGTH, not a body: the invented secret is computed from it. */
+        const val SECRET_OCTETS = 6
 
         /** An AES-128 key is sixteen octets. A key LENGTH, not a key. */
         const val AES_KEY_OCTETS = 16
