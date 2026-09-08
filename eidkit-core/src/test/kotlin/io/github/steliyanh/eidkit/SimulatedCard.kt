@@ -18,7 +18,6 @@ import io.github.steliyanh.eidkit.protocols.CardAccess
 import io.github.steliyanh.eidkit.protocols.EllipticCurveKeyPair
 import io.github.steliyanh.eidkit.protocols.PACEChannel
 import io.github.steliyanh.eidkit.protocols.PACEHandler
-import io.github.steliyanh.eidkit.protocols.SecureMessaging
 import io.github.steliyanh.eidkit.protocols.SecureMessagingAlgorithm
 import io.github.steliyanh.eidkit.protocols.SecureMessagingSessionKeyGenerator
 import io.github.steliyanh.eidkit.transport.CardTransport
@@ -403,8 +402,12 @@ class PACEChip(private val cardAccess: CardAccess, private val nonce: ByteArray,
         override suspend fun generalAuthenticate(data: ByteArray, expectedLength: Int, isLast: Boolean): ByteArray =
             throw AssertionError("the chip's token helper must never reach a channel")
 
-        override fun installSecureMessaging(secureMessaging: SecureMessaging): Unit =
-            throw AssertionError("the chip's token helper must never reach a channel")
+        override fun installSecureMessaging(
+            algorithm: SecureMessagingAlgorithm,
+            ksenc: ByteArray,
+            ksmac: ByteArray,
+            ssc: ByteArray,
+        ): Unit = throw AssertionError("the chip's token helper must never reach a channel")
     }
 }
 

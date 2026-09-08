@@ -784,8 +784,19 @@ public interface PACEChannel {
      */
     public suspend fun generalAuthenticate(data: ByteArray, expectedLength: Int, isLast: Boolean): ByteArray
 
-    /** Install the derived session keys. Called once, on success. */
-    public fun installSecureMessaging(secureMessaging: SecureMessaging)
+    /**
+     * Install the derived session keys. Called once, on success.
+     *
+     * KEY MATERIAL, NOT A [SecureMessaging]. The object is built by whoever owns
+     * the channel and is never shared; see `SecureMessagingWrapper.install` for
+     * the race that shape closes.
+     */
+    public fun installSecureMessaging(
+        algorithm: SecureMessagingAlgorithm,
+        ksenc: ByteArray,
+        ksmac: ByteArray,
+        ssc: ByteArray,
+    )
 }
 
 /**
@@ -877,15 +888,21 @@ public class PACEHandler(private val cardAccess: CardAccess, private val channel
      * inside the first run's secure messaging, and its keys replace them on
      * success.
      *
-     * The session is INSTALLED on the channel and ALSO returned. Installing is
-     * what the twin does and what makes the channel usable; returning it is what
-     * lets a caller — or a test — hold the thing that was installed.
+     * THE SESSION IS INSTALLED ON THE CHANNEL AND NOTHING IS RETURNED, AND THAT
+     * CHANGED. It used to be returned as well, "so a caller — or a test — can hold
+     * the thing that was installed", which the twin never did. Holding it was the
+     * defect: a second reference to the object whose send sequence counter a
+     * `SecureMessagingWrapper` exclusively guards is a second way to advance that
+     * counter, and the wrapper's exclusion could not see it. The channel is handed
+     * KEY MATERIAL now and builds and owns its own session; a test that wants one
+     * builds one from the same material, which is what the channel doubles in this
+     * repository do.
      *
      * @param password the credential value, as octets. Copied before use.
      * @param keyReference the card's password reference, from the card profile.
      * @throws CardError.PACEFailed and the unsupported-algorithm cases.
      */
-    public suspend fun doPACE(password: ByteArray, keyReference: Byte): SecureMessaging {
+    public suspend fun doPACE(password: ByteArray, keyReference: Byte) {
         val info = paceInfo
         Log.pace.information { "Performing PACE with ${info.getProtocolOIDString()}" }
         // spec-cite BSI TR-03110 part 3 A.1.1 — every parameter of the ceremony is
@@ -979,7 +996,7 @@ public class PACEHandler(private val cardAccess: CardAccess, private val channel
                 terminalKey = terminalKey,
                 chipPublicPoint = chipPublicPoint,
             )
-            return paceCompleted(cipherAlgorithm, encKey, macKey)
+            paceCompleted(cipherAlgorithm, encKey, macKey)
         } finally {
             wipePasswordKey()
         }
@@ -1279,7 +1296,7 @@ public class PACEHandler(private val cardAccess: CardAccess, private val channel
      * ZERO, at the width the cipher requires: eight octets for Triple-DES and
      * sixteen for AES. The width belongs to the cipher, not to this call.
      */
-    private fun paceCompleted(cipherAlgorithm: String, encKey: ByteArray, macKey: ByteArray): SecureMessaging {
+    private fun paceCompleted(cipherAlgorithm: String, encKey: ByteArray, macKey: ByteArray) {
         val upper = cipherAlgorithm.uppercase()
         val algorithm = when {
             upper.startsWith("DESEDE") || upper == "3DES" -> {
@@ -1292,15 +1309,13 @@ public class PACEHandler(private val cardAccess: CardAccess, private val channel
             }
             else -> throw CardError.UnsupportedCipherAlgorithm(cipherAlgorithm)
         }
-        val session = SecureMessaging(
+        channel.installSecureMessaging(
             algorithm = algorithm,
             ksenc = encKey,
             ksmac = macKey,
             ssc = SecureMessaging.zeroedCounter(algorithm),
         )
-        channel.installSecureMessaging(session)
         Log.pace.debug { "PACE succeeded" }
-        return session
     }
 
     /**

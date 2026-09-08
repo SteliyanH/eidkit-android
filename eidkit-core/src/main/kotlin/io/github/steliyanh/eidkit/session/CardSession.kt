@@ -22,6 +22,7 @@ import io.github.steliyanh.eidkit.profile.StatusWordTable
 import io.github.steliyanh.eidkit.protocols.PACEChannel
 import io.github.steliyanh.eidkit.protocols.PACEHandler
 import io.github.steliyanh.eidkit.protocols.SecureMessaging
+import io.github.steliyanh.eidkit.protocols.SecureMessagingAlgorithm
 import io.github.steliyanh.eidkit.transport.CardTransport
 import io.github.steliyanh.eidkit.transport.CardTransportChain
 import io.github.steliyanh.eidkit.transport.CommandAPDU
@@ -140,16 +141,26 @@ public class CardSession(public val profile: CardProfile, private val chain: Car
     }
 
     /**
-     * Installs the session PACE derived. Called ONCE, on success, and never from
-     * inside a send path.
+     * Hands the session keys PACE derived to the chain's secure messaging stage.
+     * Called ONCE, on success, and never from inside a send path.
      *
      * The whole reason the decorator chain exists is that this is a WRAPPER and
      * not an `if`: both predecessors wrote `secureMessaging?.let { ... }` inside
-     * their send methods, and one call site that forgot would have put an APDU
-     * on the wire in the clear with nothing to say so.
+     * their send methods, and one call site that forgot would have put an APDU on
+     * the wire in the clear with nothing to say so.
+     *
+     * KEY MATERIAL, NOT A [SecureMessaging]. Nothing here ever holds one: the
+     * wrapper constructs the object it will use and keeps the only reference,
+     * which is what makes its exclusion cover the counter it protects. See
+     * `SecureMessagingWrapper.install`.
      */
-    override fun installSecureMessaging(secureMessaging: SecureMessaging) {
-        chain.secureMessaging.install(secureMessaging)
+    override fun installSecureMessaging(
+        algorithm: SecureMessagingAlgorithm,
+        ksenc: ByteArray,
+        ksmac: ByteArray,
+        ssc: ByteArray,
+    ) {
+        chain.secureMessaging.install(algorithm, ksenc, ksmac, ssc)
     }
 
     // ── Credentials established in THIS session ──────────────────────────

@@ -20,6 +20,7 @@ import io.github.steliyanh.eidkit.transport.CommandAPDU
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -143,8 +144,22 @@ class SpecPACECeremonyReplayTest {
             }
         }
 
-        override fun installSecureMessaging(secureMessaging: SecureMessaging) {
-            installed = secureMessaging
+        /**
+         * Builds its OWN session from the key material the ceremony derived.
+         *
+         * `doPACE` used to hand back the very object the channel installed, and a
+         * second reference to that object is a second way to advance the send
+         * sequence counter a `SecureMessagingWrapper` exclusively guards. The
+         * channel is given key material now, so a double that wants a session
+         * constructs one — which is all this ever needed.
+         */
+        override fun installSecureMessaging(
+            algorithm: SecureMessagingAlgorithm,
+            ksenc: ByteArray,
+            ksmac: ByteArray,
+            ssc: ByteArray,
+        ) {
+            installed = SecureMessaging(algorithm, ksenc, ksmac, ssc)
         }
 
         private fun answer(tag: Int, value: ByteArray): ByteArray = wrapDO(tagOverride[tag] ?: tag, value)
@@ -178,7 +193,13 @@ class SpecPACECeremonyReplayTest {
     fun thePublishedCeremonyReplaysThroughTheRealDoPACE() = runBlocking {
         val credentialReference: Byte = 1
         val chip = ScriptedChip(credentialReference)
-        val session = handlerWithDocumentKeys(chip).doPACE(password, credentialReference)
+        handlerWithDocumentKeys(chip).doPACE(password, credentialReference)
+        // THE SESSION COMES OFF THE CHANNEL, because `doPACE` no longer returns
+        // one: a second reference to the object a `SecureMessagingWrapper`
+        // exclusively guards is a second way to advance its counter. The double
+        // built this from the key material the ceremony handed it, so every
+        // assertion below is about the same derived values it always was.
+        val session = chip.installed!!
 
         // MSE:Set AT announced the protocol, the password reference and the
         // domain parameters — all three read from EF.CardAccess and the caller,
@@ -230,8 +251,11 @@ class SpecPACECeremonyReplayTest {
             unwrapDO(TAG_TERMINAL_TOKEN, chip.exchanges[3].first),
         )
 
-        // The session that came back is the one installed on the channel.
-        assertTrue("the session is installed on the channel", chip.installed === session)
+        // A session was installed on the channel. It used to read "the session
+        // that came back is the one installed", which cannot be said now and
+        // should never have needed saying: handing the caller the installed object
+        // was the defect, not the evidence.
+        assertNotNull("the ceremony installed a session on the channel", chip.installed)
 
         // THE SESSION KEYS AND THE COUNTER, THROUGH BEHAVIOUR. Neither is
         // readable, and neither should be: a getter for a session key is a
@@ -265,7 +289,13 @@ class SpecPACECeremonyReplayTest {
     fun aCounterStartingAtOneWouldNotMatch() = runBlocking {
         val credentialReference: Byte = 1
         val chip = ScriptedChip(credentialReference)
-        val session = handlerWithDocumentKeys(chip).doPACE(password, credentialReference)
+        handlerWithDocumentKeys(chip).doPACE(password, credentialReference)
+        // THE SESSION COMES OFF THE CHANNEL, because `doPACE` no longer returns
+        // one: a second reference to the object a `SecureMessagingWrapper`
+        // exclusively guards is a second way to advance its counter. The double
+        // built this from the key material the ceremony handed it, so every
+        // assertion below is about the same derived values it always was.
+        val session = chip.installed!!
         val startingAtOne = SecureMessaging(
             algorithm = SecureMessagingAlgorithm.aes,
             ksenc = agreement.expectedHex("sessionEncHex"),
@@ -345,8 +375,12 @@ class SpecPACECeremonyReplayTest {
                     }
                 }
             }
-            override fun installSecureMessaging(secureMessaging: SecureMessaging) =
-                throw AssertionError("a session was installed after a failed authentication")
+            override fun installSecureMessaging(
+                algorithm: SecureMessagingAlgorithm,
+                ksenc: ByteArray,
+                ksmac: ByteArray,
+                ssc: ByteArray,
+            ) = throw AssertionError("a session was installed after a failed authentication")
         }
         try {
             runBlocking { handlerWithDocumentKeys(chip).doPACE(password, credentialReference) }
@@ -418,7 +452,12 @@ class SpecPACECeremonyReplayTest {
         override suspend fun generalAuthenticate(data: ByteArray, expectedLength: Int, isLast: Boolean): ByteArray =
             error("unreachable")
 
-        override fun installSecureMessaging(secureMessaging: SecureMessaging): Unit = error("unreachable")
+        override fun installSecureMessaging(
+            algorithm: SecureMessagingAlgorithm,
+            ksenc: ByteArray,
+            ksmac: ByteArray,
+            ssc: ByteArray,
+        ): Unit = error("unreachable")
     }
 
     private companion object {

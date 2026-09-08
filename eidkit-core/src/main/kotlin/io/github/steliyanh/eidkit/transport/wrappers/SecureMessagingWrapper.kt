@@ -5,6 +5,7 @@ package io.github.steliyanh.eidkit.transport.wrappers
 
 import io.github.steliyanh.eidkit.core.TransportError
 import io.github.steliyanh.eidkit.protocols.SecureMessaging
+import io.github.steliyanh.eidkit.protocols.SecureMessagingAlgorithm
 import io.github.steliyanh.eidkit.transport.CardTransport
 import io.github.steliyanh.eidkit.transport.CardTransportWrapper
 import io.github.steliyanh.eidkit.transport.CommandAPDU
@@ -74,9 +75,25 @@ public class SecureMessagingWrapper(override val base: CardTransport) : CardTran
 
     public val isEstablished: Boolean get() = lock.withLock { secureMessaging != null }
 
-    /** Installs the session that PACE produced. Replacing an installed one is legal. */
-    public fun install(secureMessaging: SecureMessaging): Unit = lock.withLock {
-        this.secureMessaging = secureMessaging
+    /**
+     * Installs the session keys PACE derived. Replacing an installed one is legal:
+     * PACE may run twice in one session, first with a card access number and then,
+     * over that channel, with a PIN.
+     *
+     * ## IT TAKES KEY MATERIAL AND NOT A [SecureMessaging], AND THAT IS THE FIX
+     *
+     * It used to take one, publicly, which meant a caller could hold the reference
+     * and install the SAME object into a second wrapper. Each wrapper then applied
+     * its own exclusion flag, both were satisfied at once, and both mutated one
+     * send sequence counter — the race the thread-safety claim above exists to
+     * deny, sitting inside the change that was made to make that claim true.
+     *
+     * The instance is CONSTRUCTED HERE, under the lock, and never handed out. No
+     * second reference to it exists anywhere, so the exclusion this class enforces
+     * covers every access to the state it protects.
+     */
+    public fun install(algorithm: SecureMessagingAlgorithm, ksenc: ByteArray, ksmac: ByteArray, ssc: ByteArray) {
+        lock.withLock { secureMessaging = SecureMessaging(algorithm, ksenc, ksmac, ssc) }
     }
 
     public fun remove(): Unit = lock.withLock { secureMessaging = null }

@@ -669,7 +669,14 @@ class SpecSecureMessagingVectorTest {
             base.sent[0].serialize(),
         )
 
-        wrapper.install(sessionFor(vector, SecureMessagingAlgorithm.des))
+        // KEY MATERIAL, NOT A SESSION: the wrapper builds and owns the object, so
+        // no second reference to its counter exists. Same values, same counter.
+        wrapper.install(
+            algorithm = SecureMessagingAlgorithm.des,
+            ksenc = vector.inputHex("sessionEncHex"),
+            ksmac = vector.inputHex("sessionMacHex"),
+            ssc = decremented(vector.inputHex("counterBeforeCommandHex")),
+        )
         assertTrue(wrapper.isEstablished)
         val recovered = wrapper.transceive(plain)
         assertArrayEquals(

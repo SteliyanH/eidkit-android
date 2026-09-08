@@ -12,7 +12,7 @@ import io.github.steliyanh.eidkit.protocols.EllipticCurveKeyPair
 import io.github.steliyanh.eidkit.protocols.PACEHandler
 import io.github.steliyanh.eidkit.protocols.PACEInfo
 import io.github.steliyanh.eidkit.protocols.PACEMappingType
-import io.github.steliyanh.eidkit.protocols.SecureMessaging
+import io.github.steliyanh.eidkit.protocols.SecureMessagingAlgorithm
 import io.github.steliyanh.eidkit.protocols.SecureMessagingSessionKeyGenerator
 import io.github.steliyanh.eidkit.protocols.SecureMessagingSessionKeyGenerator.Mode
 import io.github.steliyanh.eidkit.protocols.SecurityInfo
@@ -697,7 +697,12 @@ class SpecPACEVectorTest {
         override suspend fun generalAuthenticate(data: ByteArray, expectedLength: Int, isLast: Boolean): ByteArray =
             throw TransportError.NotConnected
 
-        override fun installSecureMessaging(secureMessaging: SecureMessaging) = Unit
+        override fun installSecureMessaging(
+            algorithm: SecureMessagingAlgorithm,
+            ksenc: ByteArray,
+            ksmac: ByteArray,
+            ssc: ByteArray,
+        ) = Unit
     }
 
     /**
@@ -723,7 +728,12 @@ class SpecPACEVectorTest {
             throw TransportError.NotConnected
         }
 
-        override fun installSecureMessaging(secureMessaging: SecureMessaging) {
+        override fun installSecureMessaging(
+            algorithm: SecureMessagingAlgorithm,
+            ksenc: ByteArray,
+            ksmac: ByteArray,
+            ssc: ByteArray,
+        ) {
             installations++
         }
     }
@@ -757,6 +767,11 @@ class SpecPACEVectorTest {
         override suspend fun generalAuthenticate(data: ByteArray, expectedLength: Int, isLast: Boolean): ByteArray =
             error("unreachable")
 
-        override fun installSecureMessaging(secureMessaging: SecureMessaging): Unit = error("unreachable")
+        override fun installSecureMessaging(
+            algorithm: SecureMessagingAlgorithm,
+            ksenc: ByteArray,
+            ksmac: ByteArray,
+            ssc: ByteArray,
+        ): Unit = error("unreachable")
     }
 }

@@ -447,12 +447,10 @@ class TransportWrapperTest {
 
         val chain = CardTransportChain(card, recording = true, logging = true)
         chain.secureMessaging.install(
-            SecureMessaging(
-                algorithm = SecureMessagingAlgorithm.aes,
-                ksenc = encryptionKey,
-                ksmac = checksumKey,
-                ssc = SecureMessaging.zeroedCounter(SecureMessagingAlgorithm.aes),
-            ),
+            algorithm = SecureMessagingAlgorithm.aes,
+            ksenc = encryptionKey,
+            ksmac = checksumKey,
+            ssc = SecureMessaging.zeroedCounter(SecureMessagingAlgorithm.aes),
         )
         assertTrue("the stage is established once keys are installed", chain.secureMessaging.isEstablished)
 
@@ -506,12 +504,10 @@ class TransportWrapperTest {
         val raw = scripted(success(bytes(9)))
         val chain = CardTransportChain(raw, recording = false, logging = false)
         chain.secureMessaging.install(
-            SecureMessaging(
-                algorithm = SecureMessagingAlgorithm.aes,
-                ksenc = sessionKey(seed = 3),
-                ksmac = sessionKey(seed = 5),
-                ssc = SecureMessaging.zeroedCounter(SecureMessagingAlgorithm.aes),
-            ),
+            algorithm = SecureMessagingAlgorithm.aes,
+            ksenc = sessionKey(seed = 3),
+            ksmac = sessionKey(seed = 5),
+            ssc = SecureMessaging.zeroedCounter(SecureMessagingAlgorithm.aes),
         )
         chain.secureMessaging.remove()
         assertTrue("inert again", !chain.secureMessaging.isEstablished)
@@ -758,6 +754,64 @@ class TransportWrapperTest {
     // ── §1.1 — the secure messaging assertion, made this class's own ──────
 
     /**
+     * ONE SET OF KEYS, TWO WRAPPERS, TWO COUNTERS — AND THE RACE IS NOW
+     * UNWRITABLE.
+     *
+     * ## THE DEFECT THIS CLOSES, WHICH LIVED INSIDE THE FIX FOR THE LAST ONE
+     *
+     * The exclusion this class enforces is per WRAPPER. The mutable state it
+     * protects — the send sequence counter — lived in a [SecureMessaging] the
+     * wrapper did not own, `install` was public and took an externally supplied
+     * reference, and `PACEHandler.doPACE` RETURNED the very object it had just
+     * installed. So ONE [SecureMessaging] could reach TWO wrappers; each consulted
+     * its own `isExchanging`, each was satisfied, and both then called `protect`
+     * on the same object. That is an unsynchronised read-modify-write of a field
+     * the JMM makes no promise about — the race the thread-safety claim exists to
+     * deny, sitting inside the change made to make that claim true.
+     *
+     * ## WHAT IS ASSERTED, AND WHY IT IS THIS
+     *
+     * The state is now UNSHAREABLE: `install` takes key material and the wrapper
+     * constructs the object it owns, keeping the only reference. Two wrappers
+     * given identical keys hold two independent counters, so their FIRST protected
+     * commands are BYTE-IDENTICAL — each wrapper's first exchange is its own
+     * first.
+     *
+     * Under the shared instance they differed: the first exchange advanced the
+     * counter to one and the second to two, so the second command carried a
+     * different initialisation vector and a different checksum in what should have
+     * been two independent first exchanges. Identical output is therefore exactly
+     * the observable shape of "these do not share state", and the old code could
+     * not produce it. Measured on the twin against a throwaway probe of the old
+     * shape, which is where the two byte strings were compared.
+     *
+     * THE ORIGINAL RACE CANNOT BE WRITTEN AGAINST THIS TREE AT ALL: no overload of
+     * `install` accepts a [SecureMessaging], and nothing hands one out.
+     */
+    @Test
+    fun twoWrappersBuiltFromOneSetOfKeysDoNotShareACounter() {
+        val encryption = ByteArray(AES_KEY_OCTETS) { it.toByte() }
+        val checksum = ByteArray(AES_KEY_OCTETS) { (it + AES_KEY_OCTETS).toByte() }
+
+        fun firstProtectedCommand(): ByteArray {
+            val raw = scripted(success())
+            val wrapper = SecureMessagingWrapper(raw)
+            wrapper.install(
+                SecureMessagingAlgorithm.aes,
+                encryption,
+                checksum,
+                SecureMessaging.zeroedCounter(SecureMessagingAlgorithm.aes),
+            )
+            runCatching { runBlocking { wrapper.transceive(readBinary(le = 256)) } }
+            return raw.sent.single().serialize()
+        }
+
+        // Different bytes here could only mean the two wrappers advanced ONE
+        // counter between them, which is the race this shape removes.
+        assertArrayEquals(firstProtectedCommand(), firstProtectedCommand())
+    }
+
+    /**
      * TWO OVERLAPPING EXCHANGES ARE REFUSED, AND THE REFUSAL IS THE WRAPPER'S.
      *
      * The finding two audits disagreed about. The lock only ever guarded the
@@ -791,12 +845,10 @@ class TransportWrapperTest {
         // a test file read as a multi-byte run to the constants gate, and this
         // test cares only that the keys differ from each other.
         wrapper.install(
-            SecureMessaging(
-                SecureMessagingAlgorithm.aes,
-                ByteArray(AES_KEY_OCTETS) { it.toByte() },
-                ByteArray(AES_KEY_OCTETS) { (it + AES_KEY_OCTETS).toByte() },
-                SecureMessaging.zeroedCounter(SecureMessagingAlgorithm.aes),
-            ),
+            SecureMessagingAlgorithm.aes,
+            ByteArray(AES_KEY_OCTETS) { it.toByte() },
+            ByteArray(AES_KEY_OCTETS) { (it + AES_KEY_OCTETS).toByte() },
+            SecureMessaging.zeroedCounter(SecureMessagingAlgorithm.aes),
         )
 
         runBlocking {
