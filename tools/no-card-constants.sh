@@ -100,8 +100,8 @@ TESTS="tools/scanner-tests"
 # own guardByteRun rule now reports. Quoting them is the honest fix; an
 # allowlist entry naming the reassembled value would have to be rewritten every
 # time a floor moved.
-ENGINE_FIRE_FLOOR="30"
-ENGINE_PASS_FLOOR="13"
+ENGINE_FIRE_FLOOR="32"
+ENGINE_PASS_FLOOR="14"
 LIVE_FIRE_FLOOR="16"
 LIVE_PASS_FLOOR="12"
 # The tree cannot plausibly be smaller than this and still be this repository.
