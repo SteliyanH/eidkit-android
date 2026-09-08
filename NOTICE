@@ -85,23 +85,68 @@ attribution is a precondition of publishing this repository at all
     SOFTWARE.
 
 
-#### Files that will carry a per-file attribution header when they are ported
+#### Which files in THIS repository are attributed, and why the rest are not
 
-Nothing derived from upstream has been ported yet — this repository is a
-scaffold, and every one of these is a stub that raises `NotImplementedError`.
-Each carries a note in its KDoc today and will carry a full per-file attribution
-header, naming the upstream source and how far it has diverged, in the same
-commit as its implementation.
+**None of them is, and none of them is claimed to be derived code.**
 
-    eidkit-core/.../protocols/PACE.kt
-    eidkit-core/.../protocols/SecureMessaging.kt
-    eidkit-core/.../certificates/CardCertificate.kt
-    eidkit-core/.../transport/APDU.kt
+This section used to be headed "Files that will carry a per-file attribution
+header when they are ported". It named four files, said the repository was a
+scaffold in which every body raised `NotImplementedError`, and promised the
+headers "in the same commit as its implementation". The implementations landed;
+the headers did not; the promise stayed in the future tense for the whole of the
+port. A promise in a NOTICE is not attribution, and a NOTICE that describes a
+repository which no longer exists is not a record. The four were:
+`protocols/PACE.kt`, `protocols/SecureMessaging.kt`,
+`certificates/CardCertificate.kt` and `transport/APDU.kt`.
+
+THE POSITION, STATED SO IT CAN BE CONTESTED RATHER THAN ASSUMED.
+
+Nothing in this repository was transcribed from AndyQ/NFCPassportReader or from
+the predecessor module. The cryptographic half — the two files above, plus
+`core/Bytes.kt`, `core/CardError.kt`, `core/Hashing.kt`, `core/Logging.kt`,
+`core/MessageAuthentication.kt` and `core/SymmetricCrypto.kt`, whose iOS
+counterparts the eidkit-ios NOTICE does list as derived — was written here from
+BSI TR-03110, ICAO Doc 9303, ISO/IEC 7816-4, ISO 9797-1 and NIST SP 800-38A/B,
+against Bouncy Castle's lightweight API, and judged by a known-answer corpus
+drawn from those documents. `docs/architecture/android-crypto-half.md` records
+that work commit by commit, including the two places where the implementation
+disagreed with a published vector and the implementation was the thing that was
+wrong.
+
+ATTRIBUTING THOSE FILES WOULD BE ITS OWN FALSE STATEMENT. A per-file header
+naming an upstream on a file that is an independent expression of a published
+standard misrepresents what that upstream wrote, in the opposite direction from
+stripping a notice but with the same disregard for the record. It is not a
+courtesy and it is not the safe default.
+
+WHAT DID TRAVEL IS NAMES, AND THEY ARE LISTED HERE RATHER THAN GLOSSED OVER.
+`docs/API-NAMES.md` binds identifiers to be IDENTICAL across the two platforms,
+and the iOS twin's counterparts are derived files. Identifiers of JMRTD/AndyQ
+lineage therefore appear in this tree: `pad`, `unpad`, `wrapDO`, `unwrapDO`,
+`binToHexRep`, `buildDO8E`, `deriveKey`, `checkRequiredIdentifier`,
+`toMappingType`, `toKeyAgreementAlgorithm`,
+`inferDigestAlgorithmFromCipherAlgorithmForKeyDerivation`, and the three-entry
+key-derivation mode enum on the session key generator. They are recorded so a
+reviewer reaches their own judgement instead of taking this paragraph's.
+
+IF THAT JUDGEMENT GOES THE OTHER WAY, the repair is small and is written down in
+advance: per-file attribution headers on the files named above and one sentence
+here replacing this one. Nothing about the position depends on it staying as it
+is.
+
+WHY THE UPSTREAM NOTICE ABOVE IS STILL REPRODUCED IN FULL. It is not decorative
+and it is not conditional on the paragraphs above. The PREDECESSOR module — the
+private application code this library replaces, which is not part of this
+repository — is a translation of AndyQ's work with the notice stripped, and that
+finding is what restored the attribution on the iOS side, where the Swift files
+ARE derived and DO each carry a per-file header. This repository stands one step
+further from that upstream, and the point of this section is to say exactly which
+step.
 
 The remaining files — the transport contract and decorator chain, the card
 session, the card profile schema, loader and step interpreter, the operations
 layer, the typed error taxonomy and the constants gate — are original to this
-project.
+project and were never in question.
 
 
 ### THE JMRTD / LGPL-3.0 CLAIM, AND ITS WITHDRAWAL

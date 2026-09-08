@@ -6,11 +6,20 @@
 # certificate path written in decimal. It is now an invented four-byte shape
 # taken from tools/scanner-tests/, which illustrates "one byte per line, in
 # decimal" exactly as well. A GUARD MUST NOT CONTAIN WHAT IT GUARDS AGAINST,
-# and its comments and its documentation are part of it. The iOS twin holds a DENYLIST: it lists the real file
-# identifiers, the real command headers and the real reinterpreted status word,
-# and forbids exactly those. That works, and it has one cost worth refusing —
-# the guard then carries the very values the repository is supposed not to
-# contain, and it protects against one card only.
+# and its comments and its documentation are part of it.
+#
+# THIS HEADER USED TO SAY THE iOS TWIN "HOLDS A DENYLIST" LISTING THE REAL FILE
+# IDENTIFIERS, COMMAND HEADERS AND REINTERPRETED STATUS WORD. It did, and the
+# scanner there excluded its own rules file from its own scan, so the complete
+# card specification sat published inside the guard. Those rules were rewritten
+# to forbid the shape exactly as these do and the history was rewritten with
+# them, so the sentence has been false since the purge — and a public file
+# asserting that a sibling repository carries real card identifiers is a pointer
+# for anyone who wants to go looking. NEITHER REPOSITORY NAMES ANYTHING NOW.
+#
+# The denylist form has one cost both sides refuse: the guard then carries the
+# very values the repository is supposed not to contain, and it protects against
+# one card only.
 #
 # The rules below are shaped the other way round. They forbid the SHAPE of card
 # knowledge rather than its content:
@@ -112,7 +121,8 @@ run  proseByteRun  3  prefixed,decimal  ^(COMMIT_MSG|docs/.*|.*\.md|war-council\
 
 # ── Lines that bind a reference to a byte ─────────────────────────────────
 # Names no value, so it fires for every card rather than for one. The iOS twin
-# spells this as two `byte` rules naming the two real signing key references.
+# spells this the same way, and no longer as the two `byte` rules naming real
+# signing key references that this comment used to describe — see the header.
 context  keyReferenceBinding     key[\s_\-]*ref|keyref|key[\s_\-]*reference|signing[\s_\-]*key|pace[\s_\-]*key|password[\s_\-]*ref|cardkeytype
 context  fileIdentifierBinding   file[\s_\-]*identifier\s*[:=]|fileid\s*[:=]|\bfid\b\s*[:=]|dedicated[\s_\-]*file\s*[:=]|applet[\s_\-]*id|\baid\b\s*[:=]|elementary[\s_\-]*file\s*[:=]
 

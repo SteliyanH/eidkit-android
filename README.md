@@ -36,20 +36,34 @@ ledger saying how far this side has got.
 
 ---
 
-## THIS IS A SCAFFOLD. READ THIS PARAGRAPH BEFORE ANYTHING ELSE.
+## STATUS — READ THIS BEFORE ANYTHING ELSE
 
-Nothing is implemented. The four layers exist with their contract names, their
-real signatures and the reasoning behind each decision written into the doc
-comments — and every body raises `NotImplementedError`. `NotYetPortedTest`
-asserts that they do, so a later wave cannot leave one behind by accident.
+**This section used to say "THIS IS A SCAFFOLD … nothing is implemented … every
+body raises `NotImplementedError`". That stopped being true and the paragraph
+did not move.** The port is complete: no `TODO()` and no `NotImplementedError`
+remain in either module's main source, and `NotYetPortedTest` says so in its own
+words — the scaffold has run out, and the file now holds only the assertions
+that outlive the port. The full suite runs green under `./gradlew test`; how many
+tests that is, is asserted by CI rather than written here, because a count in a
+README is a claim that goes stale in silence.
 
-What IS real: the transport contract and its decorator assembly, the connection's
-one-operation-at-a-time refusal, the thread-safety obligations that are structure
-rather than behaviour, the whole typed error taxonomy, the shared schema, the
-worked template and the document that explains it, and the constants gate.
+A false "do not depend on this" is the warning people learn to ignore, so it is
+corrected rather than softened. The real limits are narrower and harder:
 
-**No real card has ever touched this code, and neither has a real byte.** Do not
-depend on it.
+* **No real card has ever touched this code.** A green CI run is not card proof
+  and must never be described as one. Proof against a real card, run through a
+  consuming application, is the bar for a tagged release — `war-council.yaml`,
+  PROOF LADDER.
+* **Nothing is published.** No remote, no tag, no artifact.
+* **What needs a device has no device test.** `NFCCardTransport` and
+  `CCIDCardTransport` live in `eidkit-android` behind the `NFCLink` and
+  `CCIDBulkLink` seams, so every decision above the seam is executed on a plain
+  JVM against a fake. What still needs a device is listed in each transport's
+  KDoc and is about ten lines long — none of it a decision.
+* **No thread sanitizer.** There is no JVM equivalent on this toolchain, so the
+  thread-safety contract rests on review and `ThreadSafetyContractTest`. That is
+  a genuinely weaker position than the iOS twin's, and it is stated rather than
+  implied to be parity.
 
 ---
 
@@ -111,14 +125,23 @@ tools/no-card-constants.sh     # first, always, on the full history
 ./gradlew assemble
 ```
 
-### The constants gate is not the one iOS has
+### The constants gate, and a sentence about the iOS twin that had to go
 
-This repository is public, so it must carry no card knowledge. The iOS twin
-enforces that with a **denylist** naming the real identifiers. This one enforces
-it by forbidding the **shape** — an unexplained multi-byte literal in library
+This repository is public, so it must carry no card knowledge. It enforces that
+by forbidding the **shape** — an unexplained multi-byte literal in library
 source, a line binding a key reference to any byte, a card-specific meaning
 written in prose. It therefore names nothing, and it also catches the constants
 of a card nobody wrote a rule for.
+
+**This section used to say the iOS twin "enforces that with a denylist naming
+the real identifiers".** That was true when it was written and has been false
+since the purge. The iOS rules file WAS a denylist; the scanner excluded that
+file from its own scan; the complete card specification therefore sat in a
+published repository inside the guard meant to prevent exactly that; and the
+rules there were rewritten to forbid the shape, as they do here. Both
+repositories now name nothing. Leaving the sentence standing was worse than an
+ordinary stale line — a public repository telling readers that its sibling
+contains real card identifiers is an invitation to go and look.
 
 The cost is friction: every legitimate ISO 7816-4 byte needs one line of
 justification, an inline `spec-cite` marker or an allowlist entry naming the
