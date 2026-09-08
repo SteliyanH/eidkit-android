@@ -73,13 +73,25 @@ class SharedArtefactParityTest {
         )
     }
 
+    /**
+     * THE PIN MOVED ONCE, IN THE ONE WAY THIS TEST'S OWN MESSAGE ALLOWS: the
+     * artefact was changed on both platforms in one review, and the digest was
+     * re-measured from the two copies together after confirming they matched
+     * byte for byte. The `signChallenge` row now states the shape the loader
+     * enforces — one `hashChallenge` step over the challenge, one producer of
+     * the digest key, and a `pso` writing `signedChallenge` that sends it after
+     * it exists — because a profile author who reads the old row and writes a
+     * profile to it gets a load refusal with no idea why. The invariant this
+     * test holds is byte-identity, and byte-identity is exactly what was
+     * re-established; only the constant that names it moved.
+     */
     @Test
     fun theExplanationIsSharedToo() {
         val document = File("../docs/CARD-PROFILE.md")
         assertNotNull("the profile document must ship in this repository", document.exists().takeIf { it })
         assertEquals(
             "docs/CARD-PROFILE.md no longer matches eidkit-ios. Change it on both platforms in one review.",
-            "681ab82490e3204c60fc26fcdab686eb951b88fbe973ada6907158ddb1b64745",
+            "30d63938aafd1430dfddb2ac6ad943ff5506e43633056f7f3ba6f49b4ea0b076",
             sha256(document.readBytes()),
         )
     }

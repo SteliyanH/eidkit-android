@@ -73,7 +73,12 @@ cd "$REPO_ROOT" || exit 2
 # never ignored. If the toolchain starts running a second variant, its tests
 # join the total rather than vanishing into an unlisted directory; if one of the
 # two required ones stops appearing, that is a hard failure and not a zero.
-CORE_TEST_FLOOR="290"
+# Raised 290 -> 294 with the nine tests the signing-floor pass added, on the
+# same bar the constants gate's floors use: about fifteen per cent below the
+# count the suite last printed. The total floor is already above that bar for
+# the new total and was left where it is; the android-debug floor did not move
+# because no test was added under it.
+CORE_TEST_FLOOR="294"
 ANDROID_DEBUG_TEST_FLOOR="88"
 TOTAL_TEST_FLOOR="385"
 
