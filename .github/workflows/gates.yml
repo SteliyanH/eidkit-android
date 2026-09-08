@@ -34,13 +34,19 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - name: analyze
         run: ./gradlew analyze
-      # A MARKER IS TOUCHED BEFORE THE TESTS RUN, and it is load-bearing rather
-      # than tidy. Gradle leaves the XML from a previous run in place when it
-      # skips a task as UP-TO-DATE, so a count taken afterwards can be a count
-      # of a run that did not happen. tools/verify-test-counts.sh refuses to
-      # read any result file older than this marker.
+      # THE RESULTS ARE DELETED FIRST, AND THE MARKER IS TOUCHED SECOND. Both
+      # are load-bearing rather than tidy.
+      #
+      # Gradle leaves the XML from a previous run in place when it skips a task
+      # as UP-TO-DATE, so a count taken afterwards can be a count of a run that
+      # did not happen. Deleting a task's OUTPUT is what makes Gradle consider
+      # it out of date, so the delete does not merely clear stale files — it
+      # forces the tests to actually execute. The marker then covers the one
+      # case the delete cannot: a build-cache hit that restores outputs without
+      # running anything.
       - name: tests
         run: |
+          rm -rf ./*/build/test-results
           touch "${RUNNER_TEMP:-/tmp}/eidkit-test-run-marker"
           ./gradlew test
       # THE EXIT CODE OF `./gradlew test` CANNOT SEE THIS, WHICH IS WHY THIS

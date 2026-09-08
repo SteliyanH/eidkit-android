@@ -23,12 +23,23 @@
 #      already covers this; it is asserted here as well because this script must
 #      be able to fail on its own evidence rather than on somebody else's.
 #   4. with --newer-than FILE, every XML is newer than FILE. That closes the
-#      one hole a count cannot see: RESULTS LEFT OVER FROM AN EARLIER RUN. CI
-#      touches a marker immediately before `./gradlew test` and passes it here,
-#      so a task skipped as UP-TO-DATE cannot be read as a task that ran.
+#      one hole a count cannot see: RESULTS LEFT OVER FROM AN EARLIER RUN.
 #      Without the flag the check is skipped and SAYS SO out loud, because a
 #      check that quietly did not happen is the thing this file is written
 #      against.
+#
+#      CI DELETES THE RESULTS DIRECTORIES BEFORE THE RUN AND TOUCHES THE MARKER
+#      AFTER, and the order is deliberate. Deleting a task's OUTPUT is what
+#      makes Gradle consider it out of date, so the delete does not merely clear
+#      stale files, it forces the tests to execute; the marker then covers the
+#      one case the delete cannot, a build-cache hit that restores outputs
+#      without running anything.
+#
+#      LOCALLY, EXPECT THIS TO FIRE ON AN INCREMENTAL RUN and do not read that
+#      as a defect. `./gradlew test` with nothing changed reports UP-TO-DATE and
+#      writes no new XML, and this check will correctly refuse to count the old
+#      one. Either omit --newer-than, or delete ./*/build/test-results first,
+#      which is what CI does.
 #
 # RAISE THE FLOORS WHEN YOU ADD TESTS, so they keep meaning something. If you
 # deliberately remove tests and a floor fires, lower it here and say in the
