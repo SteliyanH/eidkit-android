@@ -813,7 +813,28 @@ public class SecureMessaging(
             Log.secureMessaging.error("DO'8E' is $declaredLength octets; $CHECKSUM_LENGTH required")
             throw CardError.SecureMessagingDataObjectMalformed(TAG_DO8E)
         }
-        if (offset + 2 + declaredLength > body.size) {
+        // NOTHING MAY FOLLOW THE CHECKSUM, AND THIS USED TO BE A `>` BOUND.
+        //
+        // spec-cite ICAO Doc 9303 part 11 9.8.5.2 — the protected response is
+        // DO'87' (optional), DO'99', DO'8E', and then the response's own status
+        // word. DO'8E' is the LAST data object; the standard leaves no room
+        // after it.
+        //
+        // With a bound rather than an equality, anything appended after the
+        // checksum was silently discarded. The checksum covers the counter,
+        // DO'87' and DO'99' only, so those trailing octets were authenticated by
+        // nothing, and "everything after the authenticated region is dropped"
+        // and "the response is authenticated" cannot both be true of the same
+        // bytes. Length is the only thing that tells them apart, so length is
+        // checked.
+        //
+        // The comparison is against `body.size - 2`: `body` is the data field
+        // FOLLOWED BY the two status octets, and those two are the outer,
+        // unauthenticated status word the guard at the top has already required
+        // to be success. The status the caller receives is DO'99''s, which is
+        // inside the checksum.
+        if (offset + 2 + declaredLength != body.size - STATUS_WORD_LENGTH) {
+            Log.secureMessaging.error("data follows DO'8E' in a protected response")
             throw CardError.SecureMessagingDataObjectMalformed(TAG_DO8E)
         }
         val cardChecksum = body.copyOfRange(offset + 2, offset + 2 + declaredLength)

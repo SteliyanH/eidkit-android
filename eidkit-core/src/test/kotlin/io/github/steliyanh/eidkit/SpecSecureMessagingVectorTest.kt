@@ -555,6 +555,40 @@ class SpecSecureMessagingVectorTest {
     }
 
     /**
+     * NOTHING MAY FOLLOW DO'8E', AND TRAILING DATA USED TO BE ACCEPTED.
+     *
+     * spec-cite ICAO Doc 9303 part 11 9.8.5.2 — the protected response is DO'87'
+     * (optional), DO'99' and DO'8E', and DO'8E' is the LAST data object. The
+     * bound on it was an inequality, so anything appended after the checksum was
+     * read past and discarded — authenticated by nothing, because the checksum
+     * covers the counter, DO'87' and DO'99' only.
+     *
+     * The response used here is the published vector's own, unmodified and
+     * verifying: the appended octets are the ONLY difference, which is what
+     * makes them the reason for the refusal.
+     */
+    @Test
+    fun dataFollowingTheChecksumIsRejected() {
+        val vector = SpecVectors.named("sm-3des-readFirst")
+        val status = vector.expectedHex("responseStatusHex")
+
+        val honest = sessionFor(vector, SecureMessagingAlgorithm.des)
+        honest.protect(CommandAPDU.fromRawEncoding(vector.inputHex("plainCommandHex")))
+        honest.unprotect(ResponseAPDU(vector.expectedHex("protectedResponseHex"), status[0], status[1]))
+
+        // One octet is enough: there is no length of unauthenticated tail small
+        // enough to wave through.
+        for (tail in 1..2) {
+            val session = sessionFor(vector, SecureMessagingAlgorithm.des)
+            session.protect(CommandAPDU.fromRawEncoding(vector.inputHex("plainCommandHex")))
+            val body = vector.expectedHex("protectedResponseHex") + ByteArray(tail)
+            assertThrows<CardError.SecureMessagingDataObjectMalformed> {
+                session.unprotect(ResponseAPDU(body, status[0], status[1]))
+            }
+        }
+    }
+
+    /**
      * A SECURE MESSAGING ERROR REPORTED IN THE CLEAR IS PASSED STRAIGHT UP.
      *
      * It arrives OUTSIDE the channel, so there is nothing to verify and nothing
