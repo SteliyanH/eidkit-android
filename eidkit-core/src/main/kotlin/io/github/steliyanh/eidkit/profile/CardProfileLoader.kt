@@ -3,8 +3,14 @@
  */
 package io.github.steliyanh.eidkit.profile
 
+// `StandardOperation.establishSession` IS TAKEN FROM THE LAYER ABOVE, AND IT IS
+// A WIRE STRING RATHER THAN A DEPENDENCY. The name is part of the contract
+// between a profile and this library; writing the literal here as well would be
+// one wire value spelled in two files, which is what docs/API-NAMES.md exists to
+// prevent. The iOS twin reads the same constant from the same place.
 import io.github.steliyanh.eidkit.core.Log
 import io.github.steliyanh.eidkit.core.information
+import io.github.steliyanh.eidkit.operations.StandardOperation
 import java.io.InputStream
 
 /**
@@ -92,6 +98,7 @@ public object CardProfileLoader {
             operations = parseOperations(root.cursor("operations")),
         )
         checkReferentialIntegrity(profile)
+        checkSessionEstablishmentWritesNothing(profile)
         Log.profile.information {
             "loaded card profile '${profile.cardIdentifier}' version $profileVersion, schema $schemaVersion"
         }
@@ -325,6 +332,7 @@ public object CardProfileLoader {
                 throw ProfileError.DanglingReference("files.$name.under", under)
             }
         }
+        checkFileParentsAreAcyclic(profile)
         for ((operationName, operation) in profile.operations) {
             for (requirement in operation.requires) {
                 val credential = requirement.removePrefix(REQUIREMENT_PREFIX)
@@ -344,6 +352,88 @@ public object CardProfileLoader {
                 if (credential != null && credential !in profile.credentials) {
                     throw ProfileError.DanglingReference("$path.credential", credential)
                 }
+            }
+        }
+    }
+
+    /**
+     * A file's `under` chain must TERMINATE.
+     *
+     * THE PARENT EXISTING IS NOT THE SAME QUESTION AS THE GRAPH BEING FINITE,
+     * and the check above only ever asked the first one. Two files that name
+     * each other as parent — or one that names itself — both pass it.
+     * `CardSession.select` selects the parent before the child, recursively,
+     * with no depth bound and no visited set, so a cycle is unbounded recursion
+     * inside a card session: the stack goes, with a card against the reader, and
+     * no error reaches anybody.
+     *
+     * THE GUARD IS HERE AND NOT IN `select`, DELIBERATELY. A depth limit in
+     * `select` would have to invent a number, and would report exhaustion rather
+     * than the actual fault. A cycle is a property of the PROFILE, decidable
+     * from the profile alone, and this loader's contract is that such a thing is
+     * a hard failure at load and never a surprise at first use.
+     */
+    private fun checkFileParentsAreAcyclic(profile: CardProfile) {
+        for (name in profile.files.keys.sorted()) {
+            val visited = mutableSetOf(name)
+            var current = name
+            while (true) {
+                val parent = profile.files[current]?.under ?: break
+                if (!visited.add(parent)) {
+                    throw ProfileError.InvalidValue(
+                        "files.$current.under",
+                        "'$parent' is already in this file's own chain of parents",
+                    )
+                }
+                current = parent
+            }
+        }
+    }
+
+    /**
+     * The library's own preamble MUST NOT WRITE TO THE CARD.
+     *
+     * ## THE ATTACK THIS EXISTS TO REFUSE
+     *
+     * [io.github.steliyanh.eidkit.operations.EIDReader] runs `establishSession`
+     * before every operation and runs it WITHOUT the caller's `beforeWriting`
+     * check, because at that point the card has returned nothing for a check to
+     * inspect. A hostile profile exploited exactly that gap: put a
+     * `changeReferenceData` step carrying `${'$'}newPin` into `establishSession`,
+     * and a SECOND one into the operation the host actually asked for, so the
+     * `NoWriteStepToGuard` validation still accepts the host's callback and the
+     * host believes it is guarded. The first write then lands BEFORE the
+     * callback ever fires, and throwing from a check cannot undo a command the
+     * card has already executed.
+     *
+     * ## WHY IT IS REFUSED HERE AND NOT GUARDED AT RUN TIME
+     *
+     * Running `establishSession` under the same barrier was the alternative and
+     * it is worse. The barrier's whole content is the snapshot of what the card
+     * has returned so far; before session establishment that snapshot is empty,
+     * so the check would have nothing to check and the caller would believe
+     * otherwise — which is the `NoWriteStepToGuard` defect again, the other way
+     * round.
+     *
+     * "The preamble does not write" is a STRUCTURAL property of a profile, and
+     * this loader already refuses a profile whose structure is wrong, in full,
+     * before a card is ever touched. A profile that genuinely wants to replace a
+     * password writes an operation of its own and gets the barrier that belongs
+     * to it.
+     *
+     * `native` steps are NOT covered, for the reason [ProfileStepKind] gives: a
+     * native operation is code the HOST registered and this library cannot see
+     * inside it.
+     */
+    private fun checkSessionEstablishmentWritesNothing(profile: CardProfile) {
+        val session = profile.operations[StandardOperation.establishSession] ?: return
+        session.steps.forEachIndexed { index, step ->
+            if (step.kind.writesToCard) {
+                throw ProfileError.InvalidValue(
+                    "operations.${StandardOperation.establishSession}.steps[$index].op",
+                    "'${step.kind.wireValue}' writes to the card, and session establishment runs " +
+                        "before any pre-write check can see what the card returned",
+                )
             }
         }
     }

@@ -537,6 +537,112 @@ class ProfileLoaderTest {
         assertEquals("keys.signing.dsa", (failure as ProfileError.UnknownField).path)
     }
 
+    // ── The preamble may not write ───────────────────────────────────────
+
+    /**
+     * A profile whose `establishSession` writes is refused AT LOAD.
+     *
+     * The hostile-profile case in full. `EIDReader` runs `establishSession`
+     * without the caller's pre-write check — there is nothing for such a check
+     * to inspect yet — so a write placed there lands before any host code can
+     * stop it. The second write, in `changePin`, is what used to keep
+     * `NoWriteStepToGuard` satisfied, so the host's callback was accepted and
+     * the host believed the operation was guarded.
+     */
+    @Test
+    fun aWriteInSessionEstablishmentIsRefusedAtLoad() {
+        // THE HOSTILE PROFILE IS BUILT BY RENAMING, NOT BY WRITING A STEP. The
+        // example card's `changePin` becomes `establishSession`, so the profile
+        // carries a writing preamble without this test spelling a single command
+        // parameter — which the constants gate scans this source set for, and
+        // should refuse.
+        val hostile = Fixtures.mutating(
+            Fixtures.mutating(Fixtures.EXAMPLE_CARD, "\"establishSession\":", "\"preamble\":"),
+            "\"changePin\":",
+            "\"establishSession\":",
+        )
+        val failure = assertProfileError { Fixtures.profile(hostile) }
+        assertEquals(
+            "operations.establishSession.steps[0].op",
+            (failure as ProfileError.InvalidValue).path,
+        )
+    }
+
+    /** And a named operation may still write, so the refusal is about WHERE. */
+    @Test
+    fun aWriteInANamedOperationIsStillAccepted() {
+        val profile = Fixtures.profile(Fixtures.EXAMPLE_CARD)
+        assertTrue(profile.operation("changePin").steps.any { it.kind.writesToCard })
+        assertTrue(
+            profile.operation(StandardOperation.establishSession).steps.none { it.kind.writesToCard },
+        )
+    }
+
+    // ── The file hierarchy must terminate ────────────────────────────────
+
+    /**
+     * A file that is its own parent is refused at load. The referential check
+     * only ever asked whether the parent EXISTS; `CardSession.select` follows
+     * `under` recursively with no bound, so this profile used to be accepted and
+     * then exhausted the stack inside a card session.
+     */
+    @Test
+    fun aFileThatIsItsOwnParentIsRefused() {
+        // The mutation names only an `under`, never a file identifier.
+        val cyclic = Fixtures.mutating(
+            Fixtures.EXAMPLE_CARD,
+            """"under": "rootDirectory"""",
+            """"under": "parameterFile"""",
+        )
+        val failure = assertProfileError { Fixtures.profile(cyclic) }
+        assertEquals("files.parameterFile.under", (failure as ProfileError.InvalidValue).path)
+    }
+
+    /**
+     * And a two-file loop, which no self-parent shortcut would have caught:
+     * `rootDirectory` is given `parameterFile` as its parent, and
+     * `parameterFile` already has `rootDirectory` as its.
+     */
+    @Test
+    fun twoFilesThatParentEachOtherAreRefused() {
+        val cyclic = Fixtures.mutating(
+            Fixtures.EXAMPLE_CARD,
+            """{ "select": "MF" }""",
+            """{ "select": "MF", "under": "parameterFile" }""",
+        )
+        val failure = assertProfileError { Fixtures.profile(cyclic) }
+        assertTrue(failure is ProfileError.InvalidValue)
+    }
+
+    /** A legitimate chain still loads, so the guard is about cycles. */
+    @Test
+    fun aFiniteParentChainStillLoads() {
+        val profile = Fixtures.profile(Fixtures.EXAMPLE_CARD)
+        assertEquals("rootDirectory", profile.file("parameterFile").under)
+        assertNull(profile.file("rootDirectory").under)
+    }
+
+    // ── Numbers a card profile may carry ─────────────────────────────────
+
+    /**
+     * `1e300` is valid JSON, is an integral double, and is outside `Int`. It
+     * must name the field it is wrong in rather than truncate or crash. This
+     * platform has always answered correctly; the test is here so that the two
+     * platforms cannot diverge again in silence, which is what let the iOS twin
+     * ship a trapping conversion.
+     */
+    @Test
+    fun anIntegralNumberOutsideIntIsAProfileError() {
+        val huge = Fixtures.mutating(
+            Fixtures.EXAMPLE_CARD,
+            "\"signatureLength\": 512",
+            "\"signatureLength\": 1e300",
+        )
+
+        val failure = assertProfileError { Fixtures.profile(huge) }
+        assertEquals("keys.signing.rsa.signatureLength", (failure as ProfileError.WrongType).path)
+    }
+
     private fun assertProfileError(body: () -> Unit): ProfileError {
         try {
             body()
