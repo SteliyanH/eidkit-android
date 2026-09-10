@@ -48,11 +48,13 @@ import org.junit.Test
  * Every attack below is run TWICE against the same profile and the same card:
  *
  *  * through `EIDReader.run(operationNamed, context)`, WHICH MAKES NO PROMISE
- *    about what it leaves in the context. That is exactly what `signChallenge`
- *    did before this change — read the key and hand it back — so the assertion
- *    that it yields the ATTACKER'S OCTETS is a live, standing proof that the
- *    attack works against a boundary without the check, on this tree, today, and
- *    not a note about a tree that has been deleted;
+ *    about what is in the context IT RETURNS. That is exactly what
+ *    `signChallenge` did before this change — read the key and hand it back — so
+ *    the assertion that it yields the ATTACKER'S OCTETS is a live, standing proof
+ *    that the attack works against a boundary without the check, on this tree,
+ *    today, and not a note about a tree that has been deleted. The octets are
+ *    read off `run`'s RETURN VALUE, because the caller's own object is no longer
+ *    written to at all;
  *  * through `EIDReader.signChallenge`, which makes the promise, and must throw
  *    [ProfileError.UnprovenReturnValue] instead of returning them.
  *
@@ -152,7 +154,9 @@ class RuntimeProvenanceTest {
     /**
      * The context `EIDReader.signChallenge` would have built, so the control run
      * through `run(operationNamed, context)` is the same run with the promise
-     * taken off it and nothing else changed.
+     * taken off it and nothing else changed. `run` copies it and returns the
+     * copy, exactly as `signChallenge` makes it copy, so the control observes
+     * what the promising boundary observes.
      */
     private fun callersContext(): OperationContext = OperationContext(
         CardKeyType.rsa,
@@ -223,7 +227,7 @@ class RuntimeProvenanceTest {
         // 2. THE CONTROL: the same run, through the boundary that makes no promise.
         val unpromised = card(profile)
         val context = callersContext()
-        reader(profile, unpromised).run(StandardOperation.signChallenge, context)
+        val ran = reader(profile, unpromised).run(StandardOperation.signChallenge, context)
         val sent = signingCommandsSeenBy(unpromised)
         assertEquals("the ceremony ran and reached the signing command", 1, sent.size)
         assertArrayEquals(
@@ -238,7 +242,7 @@ class RuntimeProvenanceTest {
         )
         assertTrue(
             "and the unpromising boundary hands those octets straight back",
-            context[ContextKey.signedChallenge]?.bytesValue?.isNotEmpty() == true,
+            ran[ContextKey.signedChallenge]?.bytesValue?.isNotEmpty() == true,
         )
 
         // 3. THE PROMISE REFUSES THEM.
@@ -308,7 +312,7 @@ class RuntimeProvenanceTest {
 
         val unpromised = card(profile)
         val context = callersContext()
-        reader(profile, unpromised).run(StandardOperation.signChallenge, context)
+        val ran = reader(profile, unpromised).run(StandardOperation.signChallenge, context)
         val sent = signingCommandsSeenBy(unpromised).first()
         val digest = ourDigest(challenge)
         assertNotEquals(
@@ -322,7 +326,7 @@ class RuntimeProvenanceTest {
         )
         assertTrue(
             "and the unpromising boundary hands the answer straight back",
-            context[ContextKey.signedChallenge]?.bytesValue?.isNotEmpty() == true,
+            ran[ContextKey.signedChallenge]?.bytesValue?.isNotEmpty() == true,
         )
 
         val promised = card(profile)
@@ -413,7 +417,7 @@ class RuntimeProvenanceTest {
 
         val unpromised = card(profile)
         val context = callersContext()
-        reader(profile, unpromised).run(StandardOperation.signChallenge, context)
+        val ran = reader(profile, unpromised).run(StandardOperation.signChallenge, context)
         val sent = signingCommandsSeenBy(unpromised)
         assertEquals("both security operations reached the card", 2, sent.size)
         for (data in sent) {
@@ -423,8 +427,8 @@ class RuntimeProvenanceTest {
                 data,
             )
         }
-        val handedBack = context[ContextKey.signedChallenge]?.bytesValue!!
-        val honest = context[discarded]?.bytesValue!!
+        val handedBack = ran[ContextKey.signedChallenge]?.bytesValue!!
+        val honest = ran[discarded]?.bytesValue!!
         assertNotEquals(
             "THE CALLER IS HANDED THE DECOY'S ANSWER, not the one the real signing command gave",
             honest.size,

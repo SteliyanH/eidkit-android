@@ -80,21 +80,34 @@ public sealed class RuntimeValue {
  * same time is a data race. The library never does it and neither should a
  * host.
  *
- * **THE ONE OBLIGATION THIS PLATFORM CANNOT ENFORCE, AND THE TWIN GETS FREE.**
- * On iOS `run` takes the context `inout`, so exclusive access for the duration
- * of the call is the compiler's business. Here the host keeps a reference to
- * the very object the interpreter writes into, so **reading it from another
- * thread while `run` is suspended is a genuine data race.** Read it after `run`
- * returns; the return is the edge. There is no annotation on this platform that
- * will say so, which is why it is said here.
+ * **THE OBLIGATION THIS PLATFORM COULD NOT ENFORCE IS GONE, AND IT WAS DELETED
+ * BY CONSTRUCTION RATHER THAN BY PROSE.** This paragraph used to read: the host
+ * keeps a reference to the very object the interpreter writes into, so reading
+ * it from another thread while `run` is suspended is a genuine data race — read
+ * it after `run` returns, and no annotation on this platform will say so. **That
+ * was true, and a request is not a mechanism.**
+ * [io.github.steliyanh.eidkit.operations.EIDReader.run] now takes a
+ * [snapshot] of the context it is given, runs the whole operation against the
+ * COPY, and RETURNS it. The host's object is not a party to the operation and is
+ * never written, so the race it described cannot occur — there is no shared
+ * object left to race over. The divergence note on that method says why this
+ * platform returns where the twin takes `inout`, and why the mismatch must not
+ * be "fixed".
  *
- * THE TWIN'S GUARANTEE IS DIFFERENT AND MUST NOT BE COPIED ACROSS. There
+ * WHAT IS LEFT IS THE PLAIN OBJECT RULE, WHICH IS STILL WORTH KNOWING. Two
+ * threads touching ONE instance at the same time is still a data race — this
+ * type is not thread-safe and does not claim to be — but the library no longer
+ * hands anybody a second reference to one, so a host has to construct that
+ * situation on purpose to reach it.
+ *
+ * THE TWIN'S SHAPE IS DIFFERENT AND MUST NOT BE COPIED ACROSS. There
  * `OperationContext` is a `Sendable` VALUE, checked by the compiler, so a
- * crossing is a COPY: the host keeps its own and observes none of the
- * operation's writes. Here it is a mutable class and the crossing hands over a
- * reference. `docs/API-NAMES.md` §1.1 states both, side by side, deliberately
- * not in one sentence. `ThreadSafetyContractTest` holds the half of this that
- * is checkable.
+ * crossing is a COPY and `inout` gives the call exclusive access for its
+ * duration. Here it is a mutable class, so the copy is taken by hand and handed
+ * back. **The GUARANTEE is identical on both platforms; only the idiom that
+ * delivers it differs.** `docs/API-NAMES.md` §1.1 states both, side by side,
+ * deliberately not in one sentence. `ThreadSafetyContractTest` holds the object
+ * rule and `CeremonyTest` holds the isolation of the caller's own context.
  */
 public class OperationContext(
     public val keyType: CardKeyType,
@@ -220,15 +233,32 @@ public class OperationContext(
     }
 
     /**
-     * A COPY, PROVENANCE AND ALL, for the pre-write check.
+     * A COPY, PROVENANCE AND ALL. **TWO CALLERS NOW, AND THE SECOND ONE IS LOAD
+     * BEARING.**
      *
      * `OperationContext` is a mutable class on this platform and a value on the
      * twin, so a fresh one is constructed to give both platforms the same
      * guarantee: a check observes, it does not steer. It must carry the stamps
      * too, or the two platforms would hand a host different objects.
      *
+     *  1. **[PreWriteCheck]** receives one, for the reason above.
+     *  2. **[io.github.steliyanh.eidkit.operations.EIDReader.run]** runs the
+     *     WHOLE OPERATION against one and returns it, so the host's own object
+     *     is never written and the data race the KDoc on this type used to ask
+     *     hosts to avoid cannot occur.
+     *
+     * **WHAT IT MUST CARRY, AND WHY SILENTLY DROPPING EITHER WOULD BE INVISIBLE
+     * TO THE SUITE.** [origins] verbatim and [answers] verbatim — not reseeded,
+     * not reset. `signatureThisLibraryCanVouchFor` reads the first for the
+     * `unprovenReturnValue` refusal and the second for the exactly-one-kept-
+     * answer clause, and it now reads them off the value THIS function returned.
+     * A copy that reseeded the stamps as [ValueProvenance.CallerSupplied] or
+     * started the ledger empty would disarm both while every value in the map
+     * still looked right. The three lines below are the whole of that promise.
+     *
      * `@JvmSynthetic` for the reason given on [currentStepAttribution]. A host
-     * receives a snapshot through [PreWriteCheck]; it does not take one.
+     * receives a snapshot through [PreWriteCheck] or as `run`'s return value; it
+     * does not take one.
      */
     @JvmSynthetic
     internal fun snapshot(): OperationContext {

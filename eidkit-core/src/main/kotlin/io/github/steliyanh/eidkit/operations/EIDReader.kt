@@ -164,7 +164,11 @@ public class EIDReader(public val profile: CardProfile, private val connection: 
             digest,
         )
         can?.let { context[ContextKey.can] = RuntimeValue.Text(it) }
-        run(StandardOperation.signChallenge, context, beforeWriting)
+        // THE RESULTS ARE THE RETURN VALUE, and `context` above is now write-only
+        // as far as this method is concerned: `run` never touches it. See the
+        // divergence note on [run] for why this platform returns where the twin
+        // takes `inout`.
+        val ran = run(StandardOperation.signChallenge, context, beforeWriting)
 
         // THE GUARANTEE IS MADE HERE, SO IT IS CHECKED HERE, OUT OF WHAT RAN.
         //
@@ -181,12 +185,12 @@ public class EIDReader(public val profile: CardProfile, private val connection: 
         // RECEIVING those octets under a promise this library cannot keep. That is
         // the correct division: the load refusal stops the ceremony from ever
         // being run, and this stops its result from ever being believed.
-        val signature = context.signatureThisLibraryCanVouchFor(digest)
+        val signature = ran.signatureThisLibraryCanVouchFor(digest)
         return SignedChallenge(
             signature = signature,
-            certificate = context.cardFileValueThisLibraryCanVouchFor(ContextKey.certificate)
+            certificate = ran.cardFileValueThisLibraryCanVouchFor(ContextKey.certificate)
                 ?.bytesValue ?: ByteArray(0),
-            certificateChain = context.cardFileValueThisLibraryCanVouchFor(ContextKey.certificateChain)
+            certificateChain = ran.cardFileValueThisLibraryCanVouchFor(ContextKey.certificateChain)
                 ?.groupsValue.orEmpty(),
         )
     }
@@ -285,7 +289,7 @@ public class EIDReader(public val profile: CardProfile, private val connection: 
     ): CertificateChain {
         val context = OperationContext(CardKeyType.rsa, mapOf(ContextKey.pin to RuntimeValue.Text(pin)))
         can?.let { context[ContextKey.can] = RuntimeValue.Text(it) }
-        run(StandardOperation.readCertificateChain, context, beforeWriting)
+        val ran = run(StandardOperation.readCertificateChain, context, beforeWriting)
 
         // THE SAME MECHANISM, AT LOWER STAKES, AND IT COST NOTHING TO EXTEND.
         // This operation has the shape `signChallenge` had: its documentation says
@@ -293,11 +297,11 @@ public class EIDReader(public val profile: CardProfile, private val connection: 
         // the profile left under that key — which a `pso`, a `generalAuthenticate`
         // or a host's native operation may equally have written. [ValueProvenance]
         // already knows which, so it is asked.
-        val certificate = context.cardFileValueThisLibraryCanVouchFor(ContextKey.certificate)
+        val certificate = ran.cardFileValueThisLibraryCanVouchFor(ContextKey.certificate)
             ?.bytesValue ?: throw ProfileError.UnresolvedVariable(ContextKey.certificate)
         return CertificateChain(
             certificate,
-            context.cardFileValueThisLibraryCanVouchFor(ContextKey.certificateChain)?.groupsValue.orEmpty(),
+            ran.cardFileValueThisLibraryCanVouchFor(ContextKey.certificateChain)?.groupsValue.orEmpty(),
         )
     }
 
@@ -308,8 +312,8 @@ public class EIDReader(public val profile: CardProfile, private val connection: 
      * ## EVERY OPERATION HAS THE SAME SHAPE, AND `establishSession` IS PART OF IT
      *
      * Connect, run the profile's `establishSession`, run the named operation,
-     * read the results out of the context. The card-specific part of each is
-     * entirely in the profile.
+     * read the results out of the context IT RETURNS. The card-specific part of
+     * each is entirely in the profile.
      *
      * ## BOTH OPERATIONS ARE LOOKED UP BEFORE THE CARD IS TOUCHED
      *
@@ -326,6 +330,58 @@ public class EIDReader(public val profile: CardProfile, private val connection: 
      * freely — so the operation is NAMED rather than categorised, and there is no
      * `writingCard` case on either platform.
      *
+     * ## IT RETURNS THE CONTEXT. THE TWIN TAKES IT `inout`. **NEITHER OF THOSE
+     * ## IS A DRIFT AND THE MISMATCH MUST NOT BE "FIXED"**
+     *
+     * This repository mirrors the twin name for name, so a future reader WILL
+     * meet `context: inout OperationContext` on iOS beside a `context` parameter
+     * and a return value here, and will reach for the tidy-up. Read this first.
+     *
+     * **WHAT IS MIRRORED IS THE GUARANTEE, AND IT IS IDENTICAL ON BOTH
+     * PLATFORMS:** the interpreter never writes into an object the host can
+     * observe, so a host reading its own context WHILE `run` is suspended
+     * cannot see a partial state — there is no such object to read. It is
+     * impossible by CONSTRUCTION on both sides rather than requested in prose on
+     * either.
+     *
+     * **THE SHAPES DIFFER BECAUSE THE IDIOMS DIFFER, and each side uses the one
+     * its language actually enforces:**
+     *
+     *  * **SWIFT.** `OperationContext` is a `Sendable` VALUE. `inout` gives the
+     *    call exclusive access for its whole duration, CHECKED BY THE COMPILER,
+     *    and the caller's binding cannot legally be read while the call is in
+     *    flight. A return value would add nothing the exclusivity rule does not
+     *    already give.
+     *  * **KOTLIN.** `OperationContext` is a mutable CLASS and the JVM has no
+     *    exclusivity checking, so passing one used to hand the interpreter the
+     *    HOST'S OWN OBJECT to `record` into. That was a genuine data race with
+     *    no annotation in the language that could name it, and the KDoc asked
+     *    hosts not to trigger it. **Asking is not a mechanism.** So this takes a
+     *    SNAPSHOT of [context], runs the whole operation against the copy, and
+     *    returns it. The caller's object is not a party to the operation, is
+     *    never written, and has nothing left to race with.
+     *
+     * Giving Kotlin an `inout` it does not have, or Swift a return it does not
+     * need, would delete the property both shapes exist to provide. Recorded in
+     * §1.1 of `docs/API-NAMES.md` on both platforms, and on both `run`
+     * declarations, for exactly that reason.
+     *
+     * ## WHAT THE RETURNED CONTEXT CARRIES, WHICH IS EVERYTHING
+     *
+     * The values the operation produced, under the names the profile's `into`
+     * fields gave them — AND the provenance map AND the `keptCardAnswers`
+     * ledger. `signatureThisLibraryCanVouchFor` and
+     * `cardFileValueThisLibraryCanVouchFor` read both of those, off THIS value,
+     * so a copy that reset either would disarm every runtime refusal in
+     * [io.github.steliyanh.eidkit.profile.ValueProvenance] while leaving the
+     * suite green. `CeremonyTest` asserts the ledger and the stamps on the
+     * returned object, and asserts the caller's own is untouched.
+     *
+     * **IT IS A BREAKING CHANGE AND IT WAS TAKEN DELIBERATELY.** A host that
+     * used to read its results out of the object it passed in now reads them out
+     * of the return value. The library has no tags and no consumers, so this is
+     * the cheapest this fix will ever be.
+     *
      * @throws io.github.steliyanh.eidkit.core.CardError from the card.
      * @throws io.github.steliyanh.eidkit.core.TransportError from the link, UNCHANGED.
      * @throws io.github.steliyanh.eidkit.profile.ProfileError from the profile.
@@ -341,8 +397,16 @@ public class EIDReader(public val profile: CardProfile, private val connection: 
      *   make a promise. An operation of the profile's own naming carries no such
      *   promise, so it gets no such refusal — and it gets this barrier instead,
      *   which is the whole of the trade.
+     * @return the context the operation ACTUALLY RAN AGAINST: a copy of
+     *   [context] carrying every value the steps produced, every provenance
+     *   stamp and the whole `keptCardAnswers` ledger. [context] itself is not
+     *   written to.
      */
-    public suspend fun run(operationNamed: String, context: OperationContext, beforeWriting: PreWriteCheck? = null) {
+    public suspend fun run(
+        operationNamed: String,
+        context: OperationContext,
+        beforeWriting: PreWriteCheck? = null,
+    ): OperationContext {
         profile.operation(StandardOperation.establishSession)
         val operation = profile.operation(operationNamed)
 
@@ -357,6 +421,19 @@ public class EIDReader(public val profile: CardProfile, private val connection: 
             throw ProfileError.NoWriteStepToGuard(operationNamed)
         }
 
+        // THE COPY IS TAKEN HERE, AND EVERYTHING BELOW THIS LINE TOUCHES ONLY
+        // THE COPY. `snapshot()` carries the values, the key type, the signing
+        // digest, the PROVENANCE MAP and the `keptCardAnswers` LEDGER — the two
+        // the runtime refusals read — so nothing downstream can tell it was not
+        // the object the caller built. What it does not carry is a reference the
+        // caller holds, which is the whole point: the interpreter's `record`
+        // cannot reach an object anybody else can see.
+        //
+        // It is taken AFTER the two refusals above so that a call which was
+        // never going to run does not copy anything, and BEFORE the connection
+        // so that the copy is complete before the card is touched.
+        val ran = context.snapshot()
+
         connection.withTransport { transport ->
             val session = CardSession(profile, transport)
             val interpreter = StepInterpreter(session)
@@ -367,9 +444,19 @@ public class EIDReader(public val profile: CardProfile, private val connection: 
             // it is the same for every operation, and nothing it can read has
             // been read yet. The seam belongs to the operation the caller asked
             // for.
-            interpreter.run(StandardOperation.establishSession, context)
+            //
+            // ONE COPY FOR BOTH RUNS, deliberately. The preamble and the
+            // operation share a context here exactly as they always did — an
+            // answer kept by `establishSession` is as much a kept answer as any
+            // other, and the ledger's uniqueness clause counts them together.
+            interpreter.run(StandardOperation.establishSession, ran)
             connection.report(CardSessionStatus.Running(operationNamed))
-            interpreter.run(operationNamed, context, beforeWriting)
+            interpreter.run(operationNamed, ran, beforeWriting)
         }
+        // AFTER `withTransport` RETURNS, so a caller that receives this value has
+        // also received the transport's own release. A failure inside the body
+        // throws and returns nothing: a half-run operation hands back no context
+        // at all rather than a partial one.
+        return ran
     }
 }

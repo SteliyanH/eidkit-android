@@ -13,8 +13,11 @@ import io.github.steliyanh.eidkit.profile.CardKeyType
 import io.github.steliyanh.eidkit.profile.CardProfile
 import io.github.steliyanh.eidkit.profile.OperationContext
 import io.github.steliyanh.eidkit.profile.ProfileError
+import io.github.steliyanh.eidkit.profile.ProfileStepKind
 import io.github.steliyanh.eidkit.profile.RuntimeValue
 import io.github.steliyanh.eidkit.profile.StepInterpreter
+import io.github.steliyanh.eidkit.profile.ValueProvenance
+import io.github.steliyanh.eidkit.profile.signatureThisLibraryCanVouchFor
 import io.github.steliyanh.eidkit.protocols.CardAccess
 import io.github.steliyanh.eidkit.protocols.HashAlgorithm
 import io.github.steliyanh.eidkit.protocols.PACEInfo
@@ -29,6 +32,7 @@ import org.bouncycastle.asn1.ASN1Integer
 import org.bouncycastle.asn1.ASN1ObjectIdentifier
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -466,6 +470,133 @@ class CeremonyTest {
         } catch (expected: CardError.PACENotSupported) {
             assertTrue(expected.message.orEmpty().isNotEmpty())
         }
+    }
+
+    // ── The caller's own object, before and after ────────────────────────
+
+    /**
+     * **THE CONTEXT A HOST HANDS IN IS NEVER WRITTEN INTO, AND THE RESULTS COME
+     * BACK AS A RETURN VALUE.**
+     *
+     * ## THE DEFECT THIS PINS
+     *
+     * `run` used to take the host's own [OperationContext] and let the
+     * interpreter `record` into it. `OperationContext` is a CLASS here, so the
+     * host kept a reference to the very object being written; a host reading it
+     * from another thread while `run` was suspended was a genuine data race, and
+     * no Kotlin annotation exists that says so. The KDoc asked hosts not to. This
+     * asserts that the request is no longer needed: the interpreter works on a
+     * snapshot and the host's object is not a party to the operation at all.
+     *
+     * ## THE THREE HALVES OF IT, AND WHY THE LAST TWO ARE NOT DECORATION
+     *
+     *  1. the caller's object holds exactly the keys, values and stamps it was
+     *     seeded with, and an empty ledger;
+     *  2. the RETURNED object holds the operation's results;
+     *  3. the returned object carries the PROVENANCE MAP and the
+     *     `keptCardAnswers` LEDGER, so `signatureThisLibraryCanVouchFor` — which
+     *     reads both, and whose refusal took five audit rounds to build — still
+     *     has everything it reads. A copy that dropped either would leave every
+     *     other test in this repository passing and the guarantee disarmed.
+     */
+    @Test
+    fun theCallersOwnContextIsNeverWrittenIntoAndTheResultsComeBackFromRun() = runBlocking {
+        val reader = EIDReader(profile, DirectCardConnection(card()))
+        val callers = OperationContext(
+            CardKeyType.rsa,
+            mapOf(
+                ContextKey.pin to RuntimeValue.Text(personalIdentificationNumber),
+                ContextKey.can to RuntimeValue.Text(cardAccessNumber),
+                ContextKey.challenge to RuntimeValue.Text(challenge),
+            ),
+        )
+        val seededKeys = callers.values.keys.sorted()
+        val seededOrigins = seededKeys.associateWith { callers.provenanceOf(it) }
+
+        val ran = reader.run(StandardOperation.signChallenge, callers)
+
+        // ── 1. THE CALLER'S OBJECT, WHICH THE OPERATION NEVER TOUCHED ─────
+        //
+        // AGAINST THE PREVIOUS REVISION THIS ASSERTION READ:
+        //   expected:<[can, challenge, pin]>
+        //   but was:<[can, cardAccess, certificate, certificateChain, challenge,
+        //             hashedChallenge, pin, signedChallenge]>
+        // Five card-derived values in the host's own object, written while `run`
+        // was suspended. That is the race, and this is it not happening.
+        assertEquals(
+            "the caller's own object holds exactly the keys it seeded",
+            seededKeys,
+            callers.values.keys.sorted(),
+        )
+        assertEquals(
+            "and every stamp on it is still the caller's own",
+            seededOrigins,
+            seededKeys.associateWith { callers.provenanceOf(it) },
+        )
+        assertEquals(
+            "and nothing was appended to its ledger",
+            emptyList<ValueProvenance>(),
+            callers.keptCardAnswers,
+        )
+        assertNotSame("the returned context is not the one that went in", callers, ran)
+
+        // ── 2. THE RETURNED ONE, WHICH CARRIES THE WHOLE OPERATION ────────
+        assertEquals(
+            "everything the ceremony produced came back",
+            listOf(
+                ContextKey.can,
+                ContextKey.cardAccess,
+                ContextKey.certificate,
+                ContextKey.certificateChain,
+                ContextKey.challenge,
+                ContextKey.hashedChallenge,
+                ContextKey.pin,
+                ContextKey.signedChallenge,
+            ),
+            ran.values.keys.sorted(),
+        )
+        assertEquals("the caller's own choice of key type came with it", CardKeyType.rsa, ran.keyType)
+        assertEquals("and the digest it chose", SigningDigest.sha256, ran.signingDigest)
+
+        // ── 3. THE PROVENANCE MAP AND THE LEDGER, WHICH ARE THE POINT ─────
+        //
+        // A copy that carried the VALUES and dropped these would leave every
+        // other test in this repository green and disarm both runtime refusals:
+        // the stamp is what `unprovenReturnValue` compares, and the ledger is
+        // what the exactly-one-kept-answer clause counts.
+        val signedByTheCard = ValueProvenance.CardResponse(
+            to = ValueProvenance.LibrarysDigest(
+                of = ValueProvenance.CallerSupplied(ContextKey.challenge),
+                using = SigningDigest.sha256,
+            ),
+            sentBy = ProfileStepKind.pso,
+        )
+        assertEquals(
+            "the signature's stamp survived the copy",
+            signedByTheCard,
+            ran.provenanceOf(ContextKey.signedChallenge),
+        )
+        assertEquals(
+            "the certificate is still card file contents and not something a step computed",
+            ValueProvenance.CardFileContents,
+            ran.provenanceOf(ContextKey.certificate),
+        )
+        assertEquals(
+            "the caller's own seed is still stamped as the caller's, which is what binds the digest",
+            ValueProvenance.CallerSupplied(ContextKey.challenge),
+            ran.provenanceOf(ContextKey.challenge),
+        )
+        assertEquals("the ledger came across whole", listOf(signedByTheCard), ran.keptCardAnswers)
+
+        // ── 4. AND THE GUARANTEE ITSELF, READ OFF THE RETURNED OBJECT ─────
+        //
+        // The same call `signChallenge` makes, made here against `run`'s return
+        // value: if the copy had lost either half, this throws.
+        assertArrayEquals(
+            "the signature this library can vouch for is vouchable off the returned context",
+            ran[ContextKey.signedChallenge]?.bytesValue,
+            ran.signatureThisLibraryCanVouchFor(SigningDigest.sha256),
+        )
     }
 
     /**
