@@ -4,6 +4,11 @@
 package io.github.steliyanh.eidkit
 
 import io.github.steliyanh.eidkit.core.TransportError
+import io.github.steliyanh.eidkit.operations.ContextKey
+import io.github.steliyanh.eidkit.profile.CardKeyType
+import io.github.steliyanh.eidkit.profile.OperationContext
+import io.github.steliyanh.eidkit.profile.RuntimeValue
+import io.github.steliyanh.eidkit.profile.ValueProvenance
 import io.github.steliyanh.eidkit.session.CardSessionStatus
 import io.github.steliyanh.eidkit.session.DirectCardConnection
 import io.github.steliyanh.eidkit.transport.CardTransport
@@ -19,6 +24,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
@@ -231,6 +237,134 @@ class ThreadSafetyContractTest {
             observed.all { snapshot -> snapshot.all { it.command.isNotEmpty() } },
         )
         assertTrue("and none exceeds what was written", observed.all { it.size <= CALLERS })
+    }
+
+    // ── The operation context crosses a thread, and what that does NOT mean ──
+    //
+    // MIRRORS A DEFECT FOUND ON iOS BY THE FIRST HOST EVER WRITTEN AGAINST THIS
+    // LIBRARY. There, `OperationContext` did not conform to `Sendable`, so a
+    // host that seeded it on the main actor could not put it in its own session
+    // object at all — a compile failure with no host-side repair that was not an
+    // assertion the library should have made. It is now `Sendable` there, and
+    // CHECKED, because every one of its six stored properties is a value type
+    // that already conformed.
+    //
+    // **KOTLIN HAS NO `Sendable`, SO THE QUESTION IS DIFFERENT AND SO IS THE
+    // ANSWER.** `EIDReader.run(operationNamed, context, beforeWriting)` is
+    // public on both platforms and takes a context the HOST built, so the
+    // crossing is just as real here: built on the main thread from a text field,
+    // used by an operation on `Dispatchers.IO`. What this platform can promise
+    // is narrower than what the twin promises, and the two must not be written
+    // in one sentence:
+    //
+    //   SAFE TO HAND OFF. NEVER SAFE TO SHARE.
+    //
+    // Handing off is safe because every ordinary hand-off carries a
+    // happens-before edge — starting a coroutine, `withContext`, `await`,
+    // submitting to an executor, `Thread.start()`/`join()` — and the JMM makes
+    // every write before the edge visible after it. Sharing is not safe and no
+    // edge fixes it: `storage`, `origins` and `answers` are plain mutable
+    // collections and `currentStepAttribution` is a bare `var`, none of them
+    // guarded, because the library itself only ever touches one context from one
+    // interpreter on one coroutine inside one `withTransport` body.
+    //
+    // THE ONE THING A HOST MUST NOT DO HAS NO COMPILER TO STOP IT HERE. On iOS
+    // `run` takes the context `inout`, so exclusive access for the duration of
+    // the call is enforced by the compiler. Here the host keeps a reference to
+    // the very object the interpreter is writing into, so reading it from
+    // another thread WHILE `run` is suspended is a genuine data race. Read it
+    // after `run` returns; the return is the edge. That obligation is stated in
+    // the KDoc on the type and in docs/API-NAMES.md §1.1, and these tests hold
+    // the half of it that is checkable.
+
+    /**
+     * BUILT ON ONE THREAD, READ ON ANOTHER, ACROSS AN EXPLICIT EDGE.
+     *
+     * `Thread.start()`/`join()` rather than a coroutine, deliberately: it is the
+     * plainest happens-before edge the JMM defines, so a failure here would be a
+     * failure of the type and not of a dispatcher's scheduling. Provenance is
+     * asserted on the far side as well as the values — a context whose entries
+     * survived the hop while its stamps did not would look correct and defeat
+     * every check `ValueProvenance` exists for.
+     */
+    @Test
+    fun anOperationContextBuiltOnOneThreadIsFullyVisibleOnAnother() {
+        // NAMED LOCALS RATHER THAN AN INDEXED ARRAY OF RESULTS, and that is not
+        // a style choice. `tools/no-card-constants.sh` reads a subscript beside
+        // a key-reference word as a key reference bound to a byte, which is
+        // exactly the shape it exists to forbid, and it fired on the first
+        // draft of this test. The gate was right about the shape and the test
+        // was rewritten rather than the rule widened or the line allowlisted.
+        var built: OperationContext? = null
+        val builder = Thread {
+            val context = OperationContext(
+                keyType = CardKeyType.rsa,
+                values = mapOf(ContextKey.challenge to RuntimeValue.Text("hello")),
+            )
+            context[ContextKey.pin] = RuntimeValue.Text("secret")
+            built = context
+        }
+        builder.start()
+        builder.join()
+
+        var seenChallenge: String? = null
+        var seenPin: String? = null
+        var seenProvenance: ValueProvenance? = null
+        var seenKeyType: CardKeyType? = null
+        val reader = Thread {
+            val context = built!!
+            seenChallenge = context[ContextKey.challenge]?.textValue
+            seenPin = context[ContextKey.pin]?.textValue
+            seenProvenance = context.provenanceOf(ContextKey.challenge)
+            seenKeyType = context.keyType
+        }
+        reader.start()
+        reader.join()
+
+        assertEquals("hello", seenChallenge)
+        assertEquals("secret", seenPin)
+        assertEquals(ValueProvenance.CallerSupplied(ContextKey.challenge), seenProvenance)
+        assertEquals("the caller's choice of key type crossed too", CardKeyType.rsa, seenKeyType)
+    }
+
+    /**
+     * THE SHAPE A HOST ACTUALLY WRITES: seed it where the text fields are, run
+     * the operation on another dispatcher, read the outputs back afterwards.
+     *
+     * The last assertion is the one that matters and is the one the twin gets
+     * for free from value semantics: writes made on the worker are visible to
+     * the caller once the suspension point has returned. `withContext` is the
+     * edge in both directions.
+     *
+     * It is a CLASS here and a VALUE on the twin, so the host and the worker
+     * hold the SAME object rather than two copies. That difference is recorded
+     * rather than papered over — the twin's host keeps its own copy and observes
+     * none of the operation's writes, and a host porting between the platforms
+     * has to know which of those it is looking at.
+     */
+    @Test
+    fun aContextSeededOnOneDispatcherCarriesItsOutputsBack() = runBlocking {
+        val context = OperationContext(
+            keyType = CardKeyType.rsa,
+            values = mapOf(ContextKey.challenge to RuntimeValue.Text("hello")),
+        )
+
+        val seenByTheWorker = withContext(Dispatchers.Default) {
+            context[ContextKey.certificate] = RuntimeValue.Bytes(ByteArray(size = 3) { Byte.MAX_VALUE })
+            context[ContextKey.challenge]?.textValue
+        }
+
+        assertEquals("the worker saw what the caller seeded", "hello", seenByTheWorker)
+        assertEquals(
+            "and the caller sees what the worker wrote, because the suspension point is the edge",
+            3,
+            context[ContextKey.certificate]?.bytesValue?.size,
+        )
+        assertEquals(
+            "one object, not two: this platform hands over a reference where the twin hands over a copy",
+            ValueProvenance.CallerSupplied(ContextKey.certificate),
+            context.provenanceOf(ContextKey.certificate),
+        )
     }
 
     /**

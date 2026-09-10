@@ -16,7 +16,9 @@ and `CCIDCardTransport` speaks USB CCID, both through a seam thin enough that
 everything either of them DECIDES runs on a plain JVM. **Nothing in this
 repository raises `NotImplementedError` any more.**).
 **Contract revision covered:** the 2026-09-08 revision of the iOS document,
-including §1.1 (thread safety, and the overlap refusal), §2.1 (the host owns the
+including §1.1 (thread safety, the overlap refusal, and — added 2026-09-10 —
+`OperationContext`, whose guarantee DIFFERS between the platforms and is written
+out separately for each), §2.1 (the host owns the
 reader session), §2.2 (`CardSessionStatus` is two cases), §5.1 (`SigningDigest`
 and what a signature is over) and §6.3 (the `PreWriteCheck` seam and the
 load-time refusal).
@@ -125,6 +127,7 @@ NFC, four for CCID — and none of it is a decision.
 | `DirectCardConnection` refuses overlap; `statuses` is a snapshot | **present**, pinned by `ThreadSafetyContractTest` |
 | `EIDReader` publishable with nothing asserted | **present** |
 | `CardSession`, `StepInterpreter`, `PACEHandler`, `SecureMessaging` NOT publishable | **present** (stated in KDoc on each) |
+| **`OperationContext` — SAFE TO HAND OFF, NEVER SAFE TO SHARE** | **present**, stated in KDoc on the type and pinned by `ThreadSafetyContractTest`. **THIS ROW IS NOT A MIRROR OF THE TWIN'S AND MUST NOT BE WRITTEN AS ONE.** On iOS `OperationContext` is `Sendable`, CHECKED, because all six stored properties are value types that already conformed; a crossing there is a COPY and the host observes none of the operation's writes. Here it is a MUTABLE CLASS — `storage`, `origins`, `answers` and `currentStepAttribution`, none guarded — so a crossing hands over a REFERENCE and the promise is narrower. What it is: constructing on one thread and using on another is safe when the hand-off carries a happens-before edge, which every ordinary one does (a coroutine start, `withContext`, `await`, an executor submit, `Thread.start`/`join`). What it is not: two threads on one instance at once, which no edge fixes. **The obligation this platform cannot enforce**: `EIDReader.run` is public and takes a context the HOST built, and the host keeps a reference to the object the interpreter writes into, so reading it from another thread WHILE `run` is suspended is a genuine data race. Read it after `run` returns; the return is the edge. iOS gets this free from `inout` exclusivity and there is no annotation here that will say it. The old KDoc said "NOT publishable", which was stricter than the truth and would have sent a host to build a lock it does not need |
 | assertion count is exactly three | **present** — `NFCCardTransport` (1 of 3), `SecureMessagingWrapper` (2 of 3) and `UsbCCIDBulkLink` (3 of 3). `CCIDCardTransport` adds none: it holds no platform handle at all, only a `CCIDBulkLink` and an `AtomicInteger`, and both transports assert by reflection that they have no mutable field. **The third was RAISED on `UsbCCIDBulkLink` as a review question rather than added unilaterally, and has since been reviewed and APPROVED** — see §1.1a below for the ruling and where the argument lives. Pinned by `ThreadSafetyAssertionCountTest`, which names all three and fails if a fourth type acquires one |
 
 ### §1.3 — a transcript never carries a credential, and PROVENANCE decides

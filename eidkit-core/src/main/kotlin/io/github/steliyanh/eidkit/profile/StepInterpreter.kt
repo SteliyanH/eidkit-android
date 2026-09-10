@@ -56,8 +56,45 @@ public sealed class RuntimeValue {
  * both call sites (`EIDREADER_LIBRARY_ARCHITECTURE.md` §2.4 row 9), so a card
  * shipping EC keys would have broken silently.
  *
- * THREAD SAFETY: NOT publishable. Constructed inside a `withTransport` body,
- * mutated by one interpreter on one coroutine, discarded when the body returns.
+ * ## THREAD SAFETY: SAFE TO HAND OFF, NEVER SAFE TO SHARE
+ *
+ * This said "NOT publishable", which was stricter than the truth and no use to
+ * a host. It described how the LIBRARY uses the type — constructed inside a
+ * `withTransport` body, mutated by one interpreter on one coroutine, discarded
+ * when the body returns — and a host reading it would have concluded it needed
+ * a lock it does not need, or given up on the shape the library itself
+ * documents. [io.github.steliyanh.eidkit.operations.EIDReader.run] is PUBLIC
+ * and takes a context the HOST built, so the crossing is real: seeded on the
+ * main thread off a text field, used by an operation on `Dispatchers.IO`.
+ *
+ * **HANDING IT OFF IS SAFE.** Constructing it on one thread and using it on
+ * another is safe provided the hand-off carries a happens-before edge, and
+ * every ordinary one does: starting a coroutine, `withContext`, `await`,
+ * submitting to an executor, `Thread.start()` and `join()`. The JMM makes every
+ * write before the edge visible after it, so the values and their stamps arrive
+ * whole.
+ *
+ * **SHARING IT IS NOT SAFE, AND NO EDGE FIXES THAT.** [storage], [origins] and
+ * [answers] are plain mutable collections and [currentStepAttribution] is a
+ * bare `var`, none of them guarded. Two threads touching one instance at the
+ * same time is a data race. The library never does it and neither should a
+ * host.
+ *
+ * **THE ONE OBLIGATION THIS PLATFORM CANNOT ENFORCE, AND THE TWIN GETS FREE.**
+ * On iOS `run` takes the context `inout`, so exclusive access for the duration
+ * of the call is the compiler's business. Here the host keeps a reference to
+ * the very object the interpreter writes into, so **reading it from another
+ * thread while `run` is suspended is a genuine data race.** Read it after `run`
+ * returns; the return is the edge. There is no annotation on this platform that
+ * will say so, which is why it is said here.
+ *
+ * THE TWIN'S GUARANTEE IS DIFFERENT AND MUST NOT BE COPIED ACROSS. There
+ * `OperationContext` is a `Sendable` VALUE, checked by the compiler, so a
+ * crossing is a COPY: the host keeps its own and observes none of the
+ * operation's writes. Here it is a mutable class and the crossing hands over a
+ * reference. `docs/API-NAMES.md` §1.1 states both, side by side, deliberately
+ * not in one sentence. `ThreadSafetyContractTest` holds the half of this that
+ * is checkable.
  */
 public class OperationContext(
     public val keyType: CardKeyType,
