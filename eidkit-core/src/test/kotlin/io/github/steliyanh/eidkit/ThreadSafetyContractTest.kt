@@ -363,14 +363,20 @@ class ThreadSafetyContractTest {
     // guarded, because the library itself only ever touches one context from one
     // interpreter on one coroutine inside one `withTransport` body.
     //
-    // THE ONE THING A HOST MUST NOT DO HAS NO COMPILER TO STOP IT HERE. On iOS
-    // `run` takes the context `inout`, so exclusive access for the duration of
-    // the call is enforced by the compiler. Here the host keeps a reference to
-    // the very object the interpreter is writing into, so reading it from
-    // another thread WHILE `run` is suspended is a genuine data race. Read it
-    // after `run` returns; the return is the edge. That obligation is stated in
-    // the KDoc on the type and in docs/API-NAMES.md §1.1, and these tests hold
-    // the half of it that is checkable.
+    // THE RACE THIS BLOCK USED TO DESCRIBE IS CLOSED, AND THE HISTORY IS KEPT
+    // BECAUSE IT IS WHY THE SIGNATURES DIVERGE. `run` once took this object by
+    // reference and let the interpreter write into it, so a host reading it
+    // from another thread while `run` was suspended raced — with no compiler on
+    // this platform to say so, where iOS got exclusivity free from `inout`.
+    // `run` now takes `snapshot()`, works only on the copy and RETURNS it, so
+    // the caller's object is never written and that race cannot be spelled.
+    //
+    // WHAT REMAINS TRUE IS THE PART THESE TESTS HOLD: the type is still a
+    // mutable class, so ONE instance touched by TWO threads at once is still
+    // unsafe, and no edge fixes it — that is now a rule about what a host does
+    // with its OWN object, not about what the library does with it. Hand off
+    // across an edge, never share. See docs/API-NAMES.md §1.1 for the divergence
+    // argument, and CeremonyTest for the caller-untouched proof.
 
     /**
      * BUILT ON ONE THREAD, READ ON ANOTHER, ACROSS AN EXPLICIT EDGE.

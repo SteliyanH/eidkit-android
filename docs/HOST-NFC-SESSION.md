@@ -223,9 +223,13 @@ here. If you go looking for either, look there:
 - **What `OperationContext` promises across a thread**, which is narrower than
   the iOS twin's and is not the same sentence:
   `eidkit-core/src/main/kotlin/io/github/steliyanh/eidkit/profile/StepInterpreter.kt`.
-  Safe to hand off across a happens-before edge; never safe to share; and the
-  context you pass to `EIDReader.run` belongs to the library until that call
-  returns.
+  Safe to hand off across a happens-before edge; never safe to share. The
+  context you pass to `EIDReader.run` is NOT written by the library at all:
+  `run` snapshots it, works on the copy and returns it, so your results are in
+  the RETURN VALUE and your own object holds only what you seeded it with. Why
+  this platform returns where the twin takes `inout` — and why the two must not
+  be made to match — is argued in the KDoc on `run` in
+  `eidkit-core/src/main/kotlin/io/github/steliyanh/eidkit/operations/EIDReader.kt`.
 
 ## The USB CCID path
 
