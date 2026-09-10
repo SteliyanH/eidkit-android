@@ -9,6 +9,7 @@ import io.github.steliyanh.eidkit.profile.CardKeyType
 import io.github.steliyanh.eidkit.profile.OperationContext
 import io.github.steliyanh.eidkit.profile.RuntimeValue
 import io.github.steliyanh.eidkit.profile.ValueProvenance
+import io.github.steliyanh.eidkit.session.CardConnection
 import io.github.steliyanh.eidkit.session.CardSessionStatus
 import io.github.steliyanh.eidkit.session.DirectCardConnection
 import io.github.steliyanh.eidkit.transport.CardTransport
@@ -41,6 +42,34 @@ import org.junit.Test
  * than shape.
  */
 class ThreadSafetyContractTest {
+
+    /**
+     * THE WRAPPER FROM `docs/HOST-NFC-SESSION.md`.
+     *
+     * Here so the documented pattern is compiled by this suite and cannot rot
+     * against the API it is written to. The document shows the same class with
+     * its constructor parameters on separate lines, which is the same code;
+     * ktlint wraps a signature that fits within the line limit differently from
+     * how a document reads best, and only one of those two can be canonical
+     * here. `withTransport` FORWARDS: that single
+     * line is the whole reason the refusal survives delegation, and
+     * [aDelegatingConnectionKeepsTheRefusal] is what will notice if somebody
+     * "simplifies" it into holding its own transport.
+     */
+    private class ReportingConnection(transport: CardTransport, private val onStatus: (CardSessionStatus) -> Unit) :
+        CardConnection {
+
+        private val base = DirectCardConnection(transport)
+
+        val statuses: List<CardSessionStatus> get() = base.statuses
+
+        override suspend fun <T> withTransport(body: suspend (CardTransport) -> T): T = base.withTransport(body)
+
+        override fun report(status: CardSessionStatus) {
+            base.report(status)
+            onStatus(status)
+        }
+    }
 
     private object NoTransport : CardTransport {
         override val capabilities = CardTransportCapabilities(
@@ -83,6 +112,72 @@ class ThreadSafetyContractTest {
 
         releaseFirst.complete(Unit)
         assertEquals("first finished", first.await())
+    }
+
+    /**
+     * THE DELEGATING WRAPPER `docs/HOST-NFC-SESSION.md` TELLS A HOST TO WRITE,
+     * COMPILED AND EXERCISED HERE SO THE DOCUMENT CANNOT DRIFT FROM THE API.
+     *
+     * [DirectCardConnection.report] only appends to `statuses`, so a host that
+     * wants LIVE progress has to implement [CardConnection] itself and forward
+     * [CardConnection.withTransport]. The first host written against the twin
+     * worked that out unaided; both documents now show it.
+     *
+     * **WHAT THIS ASSERTS IS THAT DELEGATION DID NOT DELETE THE REFUSAL.** A
+     * wrapper that "delegates" by holding its own transport and calling
+     * `body(transport)` directly passes every test that runs one operation at a
+     * time, and has silently dropped [TransportError.SessionAlreadyInProgress]
+     * — the refusal that lets `CardTransport.transceive` decline to be
+     * reentrant. Two taps then interleave on one card and it presents as a card
+     * fault. Forwarding to the base is what makes the property survive.
+     */
+    @Test
+    fun aDelegatingConnectionKeepsTheRefusal() = runBlocking {
+        val observed = mutableListOf<CardSessionStatus>()
+        val connection = ReportingConnection(NoTransport) { observed.add(it) }
+        val firstIsInside = CompletableDeferred<Unit>()
+        val releaseFirst = CompletableDeferred<Unit>()
+
+        val first = async {
+            connection.withTransport {
+                firstIsInside.complete(Unit)
+                releaseFirst.await()
+                "first finished"
+            }
+        }
+        firstIsInside.await()
+
+        try {
+            connection.withTransport { "second" }
+            fail("a wrapper that forwards withTransport must still refuse overlap")
+        } catch (expected: TransportError.SessionAlreadyInProgress) {
+            assertTrue(expected.message!!.isNotEmpty())
+        }
+
+        releaseFirst.complete(Unit)
+        assertEquals("first finished", first.await())
+    }
+
+    /**
+     * Reporting through the wrapper reaches BOTH destinations.
+     *
+     * The live callback is why the class exists; the base's snapshot must keep
+     * working anyway, because a host that adds live progress has not asked to
+     * give up the after-the-fact list.
+     */
+    @Test
+    fun aDelegatingConnectionReportsLiveAndKeepsTheSnapshot() {
+        val observed = mutableListOf<CardSessionStatus>()
+        val connection = ReportingConnection(NoTransport) { observed.add(it) }
+        connection.report(CardSessionStatus.EstablishingSecureChannel)
+        connection.report(CardSessionStatus.Running("anOperationTheLibraryHasNeverHeardOf"))
+
+        val expected = listOf(
+            CardSessionStatus.EstablishingSecureChannel,
+            CardSessionStatus.Running("anOperationTheLibraryHasNeverHeardOf"),
+        )
+        assertEquals("the live callback saw both, in order", expected, observed)
+        assertEquals("and the base's snapshot still holds them", expected, connection.statuses)
     }
 
     /** The slot is released whether the body returns OR throws. */
