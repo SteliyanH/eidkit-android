@@ -1,6 +1,7 @@
 plugins {
     alias(libs.plugins.kotlin.jvm)
     alias(libs.plugins.ktlint)
+    `maven-publish`
 }
 
 // THE SPECIFICATION CORPUS IS A SHARED ARTEFACT, AND IT LIVES AT THE REPOSITORY
@@ -72,5 +73,73 @@ tasks.withType<Test>().configureEach {
     useJUnit()
     testLogging {
         events("passed", "skipped", "failed")
+    }
+}
+
+// ── Publication ─────────────────────────────────────────────────────────────
+//
+// THIS MODULE PUBLISHES, AND IT MUST: eidkit-android declares
+// `api(project(":eidkit-core"))`, so a published eidkit-android POM names
+// io.github.steliyanh:eidkit-core at the same version. Publishing the AGP
+// module alone would emit a POM whose one dependency exists nowhere — a
+// publication that looks complete and cannot resolve, which is worse than no
+// publication at all. The two artefacts version together from the two
+// properties in the root gradle.properties, which is the single source of
+// truth for both coordinates.
+group = providers.gradleProperty("EIDKIT_GROUP").get()
+version = providers.gradleProperty("EIDKIT_VERSION").get()
+
+java {
+    // Sources travel with the artifact. This is a library whose documentation
+    // lives in KDoc; a consumer who cannot read it reads nothing.
+    withSourcesJar()
+}
+
+publishing {
+    publications {
+        create<MavenPublication>("release") {
+            from(components["java"])
+            pom {
+                name.set("eidkit-core")
+                description.set(
+                    "Card-agnostic eID engine: transport decorators, card session, " +
+                        "PACE and secure messaging, and the profile-driven step interpreter. " +
+                        "Pure Kotlin/JVM; the host supplies the card profile.",
+                )
+                url.set("https://github.com/SteliyanH/eidkit-android")
+                licenses {
+                    license {
+                        name.set("MIT License")
+                        url.set("https://opensource.org/licenses/MIT")
+                    }
+                }
+                developers {
+                    developer {
+                        id.set("SteliyanH")
+                        name.set("Steliyan Hadzhidenev")
+                    }
+                }
+                scm {
+                    url.set("https://github.com/SteliyanH/eidkit-android")
+                    connection.set("scm:git:https://github.com/SteliyanH/eidkit-android.git")
+                    developerConnection.set("scm:git:ssh://git@github.com/SteliyanH/eidkit-android.git")
+                }
+            }
+        }
+    }
+    repositories {
+        maven {
+            name = "GitHubPackages"
+            url = uri("https://maven.pkg.github.com/SteliyanH/eidkit-android")
+            // FROM THE ENVIRONMENT OR AN UNCOMMITTED PROPERTIES FILE, NEVER
+            // FROM THIS TREE. CI has GITHUB_ACTOR and GITHUB_TOKEN already; a
+            // developer machine sets gpr.user / gpr.key in
+            // ~/.gradle/gradle.properties. Absent credentials fail the publish
+            // task itself, not the build — publishToMavenLocal needs none.
+            credentials {
+                username = providers.gradleProperty("gpr.user").orNull ?: System.getenv("GITHUB_ACTOR")
+                password = providers.gradleProperty("gpr.key").orNull ?: System.getenv("GITHUB_TOKEN")
+            }
+        }
     }
 }
