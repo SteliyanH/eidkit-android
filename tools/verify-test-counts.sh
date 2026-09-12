@@ -78,9 +78,14 @@ cd "$REPO_ROOT" || exit 2
 # count the suite last printed. The total floor is already above that bar for
 # the new total and was left where it is; the android-debug floor did not move
 # because no test was added under it.
-CORE_TEST_FLOOR="294"
+# Raised 294 -> 319 and 385 -> 402 with the warning-status suite, and BOTH were
+# re-measured to the stated bar rather than nudged: the core floor had trailed
+# the suite by two whole review rounds, which is exactly the drift the bar
+# exists to stop. The android-debug floor did not move; no test was added under
+# it and a floor is never lowered.
+CORE_TEST_FLOOR="319"
 ANDROID_DEBUG_TEST_FLOOR="88"
-TOTAL_TEST_FLOOR="385"
+TOTAL_TEST_FLOOR="402"
 
 REQUIRED_DIRS=(
     "eidkit-core/build/test-results/test:$CORE_TEST_FLOOR"
