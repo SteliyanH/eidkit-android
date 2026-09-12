@@ -748,6 +748,13 @@ public class SecureMessaging(
      * messaging is established there is no such thing as a valid unauthenticated
      * response.**
      *
+     * THE STATUS THE CALLER RECEIVES IS THE AUTHENTICATED DO'99', NEVER THE
+     * RESPONSE'S OWN OUTER TRAILER, AND A WARNING STATUS IS NOT AN ERROR.
+     * spec-cite ISO/IEC 7816-4 5.1.3 — 62xx and 63xx are warnings: the process
+     * COMPLETED, and its answer arrives in the same protected shape a success
+     * does. See the shape guard below for the defect this paragraph exists to
+     * keep dead.
+     *
      * @throws CardError.SecureMessagingChecksumMismatch,
      *   CardError.SecureMessagingDataObjectMalformed,
      *   CardError.SecureMessagingMissingMandatoryObject
@@ -755,12 +762,39 @@ public class SecureMessaging(
     public fun unprotect(rapdu: ResponseAPDU): ResponseAPDU {
         ssc = incrementedCounter()
 
+        val body = rapdu.rawEncoding
+
         // A secure messaging error is reported in the clear, OUTSIDE the channel;
         // pass it straight up rather than trying to verify it.
-        if (!rapdu.statusWord.isSuccess) {
+        //
+        // "IN THE CLEAR" IS A SHAPE, NOT A STATUS WORD — AND THE STATUS WORD IS
+        // THE TEST THIS GUARD USED TO APPLY. spec-cite ISO/IEC 7816-4 5.1.3 —
+        // 62xx and 63xx are WARNINGS: the process completed. 6282 is "end of
+        // file reached before reading Ne bytes"; 63Cx is a verification counter
+        // with x retries remaining. Both are ANSWERS, and many cards MIRROR the
+        // authenticated DO'99' status into the outer, unauthenticated trailer.
+        // Requiring the outer trailer to read success therefore routed fully
+        // protected, fully verifiable responses AROUND their own verification
+        // and handed them up raw: the first real card this library met
+        // (2026-09-12, through a host, with both platforms' suites green)
+        // answered a signing command with a shorter-than-requested signature
+        // under a mirrored warning, and the library discarded it as an
+        // unexplained status word. The same test broke every profile
+        // statusWords mapping of a warning — a protected 63Cx retry report was
+        // never authenticated, never decrypted, never mapped.
+        //
+        // spec-cite ICAO Doc 9303 part 11 9.8.5.2 — a protected response
+        // carries its data objects in the response data field. A response whose
+        // data field is EMPTY carries no data object at all, and that — only
+        // that — is a secure messaging error reported outside the channel
+        // (spec-cite ISO/IEC 7816-4 5.1.3 — 6987 and 6988, the secure messaging
+        // failures, which a card cannot report through the channel that just
+        // failed). A response that carries ANYTHING in its data field takes the
+        // verification path below whatever its outer trailer says, so a status
+        // word can never be a way around the checksum.
+        if (body.size == STATUS_WORD_LENGTH && !rapdu.statusWord.isSuccess) {
             return rapdu
         }
-        val body = rapdu.rawEncoding
 
         // DO'87' — present when the response returns data.
         var do87 = ByteArray(0)
@@ -789,10 +823,10 @@ public class SecureMessaging(
             offset += valueLength
         }
 
-        // DO'99' — MANDATORY. Past the status-word guard above, secure messaging
-        // is established and the card reported success, so the response must
-        // carry both DO'99' and DO'8E'. The bound leaves at least one octet
-        // beyond DO'99' for the DO'8E' tag.
+        // DO'99' — MANDATORY. Past the shape guard above, the response carries
+        // a data field, so it is protected and must carry both DO'99' and
+        // DO'8E'. The bound leaves at least one octet beyond DO'99' for the
+        // DO'8E' tag.
         if (body.size < offset + DO99_LENGTH + 1) {
             Log.secureMessaging.error("protected response is too short to carry DO'99' and DO'8E'")
             throw CardError.SecureMessagingDataObjectMalformed(TAG_DO99)
@@ -844,9 +878,9 @@ public class SecureMessaging(
         //
         // The comparison is against `body.size - 2`: `body` is the data field
         // FOLLOWED BY the two status octets, and those two are the outer,
-        // unauthenticated status word the guard at the top has already required
-        // to be success. The status the caller receives is DO'99''s, which is
-        // inside the checksum.
+        // unauthenticated status word, which sits OUTSIDE the checksum's
+        // coverage. The status the caller receives is DO'99''s, which is inside
+        // it — see the note at the return.
         if (offset + 2 + declaredLength != body.size - STATUS_WORD_LENGTH) {
             Log.secureMessaging.error("data follows DO'8E' in a protected response")
             throw CardError.SecureMessagingDataObjectMalformed(TAG_DO8E)
@@ -885,6 +919,18 @@ public class SecureMessaging(
             }
             data = unpad(plaintext)
         }
+        // THE STATUS RETURNED IS THE AUTHENTICATED DO'99', AND A DISAGREEING
+        // OUTER TRAILER IS DELIBERATELY NOT A REFUSAL. The outer status word
+        // sits outside DO'8E''s coverage, so whoever holds the link can rewrite
+        // it freely; refusing on a mismatch would hand those two
+        // unauthenticated octets a veto over a response whose every
+        // authenticated octet verified — a denial anyone on the link could
+        // trigger, and a library whose behaviour depends on bytes the checksum
+        // does not cover. Nothing binds the two anywhere: spec-cite ICAO Doc
+        // 9303 part 11 9.8.5.2 puts the processing status in DO'99' and says
+        // nothing about the outer trailer, and conformant cards both mirror the
+        // inner status outward and answer a flat success outside. So once the
+        // checksum verifies, the outer trailer is not read at all.
         return ResponseAPDU(data, sw1, sw2)
     }
 
