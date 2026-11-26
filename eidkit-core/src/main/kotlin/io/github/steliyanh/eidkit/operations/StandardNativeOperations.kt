@@ -67,8 +67,8 @@ public object StandardNativeOperations {
      *
      * The second run's commands travel inside the first run's secure messaging,
      * and its keys replace them on success. That is settled here, once, rather
-     * than in three view models and one `startReading`
-     * (`EIDREADER_LIBRARY_ARCHITECTURE.md` §2.4 row 1).
+     * than in three view models and one `startReading`, where the two
+     * predecessors had it.
      *
      * ## A CREDENTIAL THE CALLER DID NOT SUPPLY IS NOT AN ERROR
      *
@@ -99,8 +99,7 @@ public object StandardNativeOperations {
     /**
      * Hashes the challenge with the digest THE CALLER CHOSE.
      *
-     * `EIDREADER_LIBRARY_ARCHITECTURE.md` §2.4 row 4: the rule had two homes
-     * across the two platforms, in `CardService.sign()` on one and
+     * The predecessors gave this rule two homes across the two platforms, in `CardService.sign()` on one and
      * `PACEHandler.getHashedChallenge()` on the other. This is its only home
      * here.
      *

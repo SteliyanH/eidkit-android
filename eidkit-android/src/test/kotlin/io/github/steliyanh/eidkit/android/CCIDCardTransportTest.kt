@@ -26,9 +26,8 @@ import java.lang.reflect.Modifier
 /**
  * `CCIDCardTransport`, entirely above the seam.
  *
- * THE PREDECESSOR'S TWENTY-SEVEN KILOBYTES HAD NO TESTS, and
- * `EIDREADER_LIBRARY_ARCHITECTURE.md` §9 risk 3 called it the riskiest file of
- * the port for exactly that reason. What is asserted here is everything that
+ * THE PREDECESSOR'S TWENTY-SEVEN KILOBYTES HAD NO TESTS, and that is exactly
+ * why it was the riskiest file of the port. What is asserted here is everything that
  * file decided: frames, lengths, sequence numbers, both directions of chaining,
  * short reads, the time-extension wait, the two status fields it conflated, and
  * every mapping onto `TransportError`.

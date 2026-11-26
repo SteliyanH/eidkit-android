@@ -128,7 +128,7 @@ class TransportWrapperTest {
         assertEquals(2, raw.sent.size)
         assertEquals(0x40, raw.sent[1].le)
         // Neither predecessor did this; both decoded the status word into a
-        // sentence and threw. Architecture §2.4 row 5.
+        // sentence and threw.
     }
 
     @Test

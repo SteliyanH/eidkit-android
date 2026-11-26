@@ -16,8 +16,7 @@ import java.io.ByteArrayOutputStream
 /**
  * Follows the 61xx "more data available" chain.
  *
- * `EIDREADER_LIBRARY_ARCHITECTURE.md` §2.4 row 6: both predecessors handled
- * this, consistently, and implemented it twice. Here it is written once.
+ * Both predecessors handled this, consistently, and implemented it twice. Here it is written once.
  *
  * THE CHAIN IS BOUNDED, AND THE CAP LIVES IN THE LIBRARY. A card that keeps
  * answering "more data available" forever cannot hang a read: the wrapper

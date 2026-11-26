@@ -240,8 +240,7 @@ public class NFCCardTransport(private val link: NFCLink, timeoutMillis: Int? = n
         /**
          * WHAT THE LINK SAYS, REPORTED UPWARD AND NOT SECOND-GUESSED.
          *
-         * `EIDREADER_LIBRARY_ARCHITECTURE.md` §2.4 row 3 is what this is written
-         * against: the predecessor asked which CLASS the transport was, inside
+         * This is written against what the predecessor did instead: it asked which CLASS the transport was, inside
          * card logic, and the two branches trimmed their output differently.
          * These two numbers and this flag are the whole of what the layers above
          * are allowed to know about the link.

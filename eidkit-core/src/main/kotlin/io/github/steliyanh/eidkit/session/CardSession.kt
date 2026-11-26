@@ -34,8 +34,7 @@ import org.bouncycastle.asn1.ASN1ObjectIdentifier
  * How a chunked READ BINARY degrades when the link cannot sustain the first
  * chunk size.
  *
- * `EIDREADER_LIBRARY_ARCHITECTURE.md` §2.4 row 2: iOS had a fallback and Android
- * had none, so Android failed on a device with a small `maxTransceiveLength`
+ * The predecessors diverged here: iOS had a fallback and Android had none, so Android failed on a device with a small `maxTransceiveLength`
  * where iOS degraded gracefully. Both platforms get the fallback, and it lives
  * here rather than in card logic.
  *

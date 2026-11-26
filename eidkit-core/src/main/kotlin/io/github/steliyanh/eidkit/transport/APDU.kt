@@ -10,7 +10,7 @@ import io.github.steliyanh.eidkit.core.TransportError
  * A command APDU, as logical fields.
  *
  * DIVERGENCE 1, AND THE REASON IS BYTE PARITY RATHER THAN TASTE
- * (docs/API-NAMES.md §1). `EIDREADER_LIBRARY_ARCHITECTURE.md` sketches
+ * (docs/API-NAMES.md §1). The obvious shape is
  * `transceive(ByteArray) -> ByteArray`, and the predecessor `IEIDDevice` has
  * exactly that shape. EIDKit's transport signature is
  * `transceive(CommandAPDU) -> ResponseAPDU` on both platforms instead, because

@@ -314,7 +314,7 @@ class NegativeMatrixTest {
     /**
      * THE POLICY DEGRADES ONCE, THEN REFUSES.
      *
-     * Architecture §2.4 row 2: iOS had a fallback and Android had none, so
+     * In the predecessors iOS had a fallback and Android had none, so
      * Android failed outright on a device with a small `maxTransceiveLength`
      * where iOS degraded. Both platforms have it now, and it is proved to MOVE
      * rather than merely to exist.

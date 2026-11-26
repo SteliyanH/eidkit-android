@@ -8,9 +8,8 @@ import io.github.steliyanh.eidkit.core.TransportError
 /**
  * THE USB CCID WIRE FORMAT, AS PURE BYTE WORK.
  *
- * `EIDREADER_LIBRARY_ARCHITECTURE.md` §9 risk 3 names the predecessor's
- * `CCIDEIDDevice.kt` — twenty-seven kilobytes, the largest file in its module,
- * and no tests — as the single riskiest file to extract. Almost none of it
+ * The predecessor's `CCIDEIDDevice.kt` — twenty-seven kilobytes, the largest
+ * file in its module, and no tests — was the single riskiest file to extract. Almost none of it
  * needed a device. Message headers, little-endian lengths, sequence numbers,
  * slot and command status bits and chained blocks are arithmetic over a byte
  * string, and arithmetic that nothing executes is where defects live.

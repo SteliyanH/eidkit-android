@@ -13,8 +13,7 @@ import io.github.steliyanh.eidkit.transport.ResponseAPDU
 /**
  * Retries a command with the length the card asked for after a 6Cxx.
  *
- * `EIDREADER_LIBRARY_ARCHITECTURE.md` §2.4 row 5 — NEITHER predecessor handled
- * this. Both decoded the status word into a string and threw. ISO 7816-4 says to
+ * NEITHER predecessor handled this. Both decoded the status word into a string and threw. ISO 7816-4 says to
  * retry with the returned length, and this is where that happens, once, for both
  * platforms.
  *

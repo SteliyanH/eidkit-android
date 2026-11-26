@@ -109,8 +109,7 @@ public class EIDReader(public val profile: CardProfile, private val connection: 
      * @param can the card access number, where the card requires one before the
      *   PIN. The two PACE runs CHAIN: the second travels inside the first.
      * @param keyType HAS NO DEFAULT. The iOS predecessor hard-coded `.rsa` at
-     *   both call sites, so a card shipping EC keys would have broken silently
-     *   (`EIDREADER_LIBRARY_ARCHITECTURE.md` §2.4 row 9).
+     *   both call sites, so a card shipping EC keys would have broken silently.
      * @param digest what the signature is OVER, and it is a parameter for the
      *   same kind of reason [keyType] is.
      *
@@ -239,8 +238,7 @@ public class EIDReader(public val profile: CardProfile, private val connection: 
      * Resets a blocked PIN using the PUK.
      *
      * @param newPin HAS NO DEFAULT, AND IS THE CALLER'S. The iOS predecessor
-     *   wrote a fixed literal into the card here
-     *   (`EIDREADER_LIBRARY_ARCHITECTURE.md` §2.4 row 8), so every unblocked card
+     *   wrote a fixed literal into the card here, so every unblocked card
      *   in the field ended up with the same PIN; the Android predecessor had no
      *   unblock at all.
      * @param beforeWriting the same seam [changePin] carries, and it is here

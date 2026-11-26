@@ -99,7 +99,7 @@ public sealed class StatusWordMapping {
  * Maps status words to typed errors: the profile's entries first, the generic
  * ISO 7816-4 meanings behind them.
  *
- * THIS IS WHERE `EIDREADER_LIBRARY_ARCHITECTURE.md` §2.4 ROW 7 IS SETTLED. The
+ * THIS IS WHERE THE PREDECESSORS' STRING-MATCHED ERRORS ARE SETTLED. The
  * predecessors both had a `decodeError()`; the Android one returned a String and
  * the caller string-matched it, and the iOS one compared
  * `errMsg == "Security status not satisfied"`. String comparison as control

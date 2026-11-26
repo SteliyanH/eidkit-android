@@ -8,8 +8,7 @@ package io.github.steliyanh.eidkit.transport
  *
  * The predecessors guessed. iOS hard-coded a read chunk size; Android branched
  * on the concrete transport class inside card logic (`is CCIDEIDDevice` ->
- * chunked, `is NFCEIDDevice` -> one extended read), which is
- * `EIDREADER_LIBRARY_ARCHITECTURE.md` §2.4 row 3 and produced differently
+ * chunked, `is NFCEIDDevice` -> one extended read), which produced differently
  * trimmed output on the two paths. Both are transport facts and they belong
  * here.
  *

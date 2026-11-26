@@ -276,7 +276,7 @@ pins it.
 | `DirectCardConnection` | **present** | Lock, boolean, snapshot statuses. The whole mechanism. |
 | `CardSessionStatus` | **present** — exactly two cases | Pinned by `MirroredNamesTest.cardSessionStatusHasExactlyTwoCases` |
 | `CardSession` | **present** | `session/CardSession.kt` — and it satisfies `PACEChannel`, as the twin's does |
-| `ChunkedReadPolicy` | **present** | Including `degrade()`, which Android previously lacked (§2.4 row 2) |
+| `ChunkedReadPolicy` | **present** | Including `degrade()`, which the Android predecessor lacked |
 | the eleven `CardSession` commands | **present** | `CardSessionTest` holds the chunked read, the status-word precedence and the credential gate |
 | the six-type reader-session seam | **deleted** | Not implemented, and must not be |
 | the five removed `CardSessionStatus` cases | **deleted** | Not implemented, and must not be |

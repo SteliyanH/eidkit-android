@@ -43,8 +43,7 @@ public enum class CredentialKind(public val wireValue: String) {
  * IT CARRIES NO BYTE VALUE, AND THAT IS A FIX. Which reference byte identifies
  * an RSA or an EC key is CARD KNOWLEDGE and lives in the profile's `keys`
  * section. The predecessors put it in the enum's raw value and then hard-coded
- * `.rsa` at both iOS call sites — `EIDREADER_LIBRARY_ARCHITECTURE.md` §2.4 row
- * 9, and the reason `keyType` on `EIDReader.signChallenge` has no default.
+ * `.rsa` at both iOS call sites, which is the reason `keyType` on `EIDReader.signChallenge` has no default.
  */
 public enum class CardKeyType(public val wireValue: String) {
     rsa("rsa"),

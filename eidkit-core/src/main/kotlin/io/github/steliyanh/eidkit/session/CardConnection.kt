@@ -63,8 +63,8 @@ public sealed class CardSessionStatus {
  * **The host owns it.** On this platform that is `IsoDep` or the USB CCID
  * handle, obtained through `NfcAdapter.ReaderCallback` or the USB permission
  * flow, in an `Activity` the application owns. That is what the predecessor
- * Android application always did, and `EIDREADER_LIBRARY_ARCHITECTURE.md` calls
- * that abstraction — `IEIDDevice.transceiveData`, one method — genuinely good.
+ * Android application always did, and that abstraction —
+ * `IEIDDevice.transceiveData`, one method — is genuinely good.
  * Session ownership was added by the iOS extraction and has been given back.
  *
  * The seam iOS built to make the reader session testable — `CardReaderSession`,

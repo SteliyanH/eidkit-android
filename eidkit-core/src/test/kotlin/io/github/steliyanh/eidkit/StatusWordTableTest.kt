@@ -18,7 +18,7 @@ import org.junit.Test
  * THE TYPED-ERROR REWORK, TESTED AT THE POINT THAT MATTERS: no code path may
  * need an error's TEXT to decide what to do next.
  *
- * Architecture §2.4 row 7. The predecessors both had a `decodeError()` — the
+ * The predecessors both had a `decodeError()` — the
  * Android one returned a String the caller string-matched, the iOS one compared
  * `errMsg == "Security status not satisfied"` — against tables that existed on
  * both platforms and returned different strings.

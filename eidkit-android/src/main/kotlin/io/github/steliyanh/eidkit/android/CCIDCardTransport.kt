@@ -27,8 +27,8 @@ import java.util.concurrent.atomic.AtomicInteger
  *
  * The rule is that USB support is modelled as something the
  * transport ADVERTISES — through [CardTransportCapabilities] — and never as
- * something a layer above assumes. `EIDREADER_LIBRARY_ARCHITECTURE.md` §2.4 row
- * 3 is what that rule is written against: the predecessor's `readCertificate()`
+ * something a layer above assumes. That rule is written against what the
+ * predecessor did instead: its `readCertificate()`
  * did `is CCIDEIDDevice -> chunked` / `is NFCEIDDevice -> one extended read`,
  * inside card logic, and the two branches produced differently trimmed output.
  * **No code above the transport layer may ask which kind of reader is attached.**
@@ -64,7 +64,7 @@ import java.util.concurrent.atomic.AtomicInteger
  *
  * ## THE RISKIEST FILE OF THE PORT, AND THE SEAM IS THE ANSWER TO IT
  *
- * `EIDREADER_LIBRARY_ARCHITECTURE.md` §9 risk 3 names the predecessor's
+ * The riskiest file to extract was the predecessor's
  * `CCIDEIDDevice.kt`: twenty-seven kilobytes, the largest file in its module,
  * with no tests. The response here is not to transcribe it more carefully. It is
  * to notice that almost none of it needed a device.
@@ -155,7 +155,7 @@ public class CCIDCardTransport(
      * ADVERTISED, NEVER ASSUMED. These four values are the whole of what the
      * layers above are allowed to know about this link, and the difference
      * between what they say here and what `NFCCardTransport` says is precisely
-     * the difference §2.4 row 3 exists to keep out of card logic.
+     * the difference the transport boundary exists to keep out of card logic.
      */
     override val capabilities: CardTransportCapabilities = CardTransportCapabilities(
         maxCommandLength = if (supportsExtendedLength) EXTENDED_FORM_MAXIMUM_APDU else SHORT_FORM_MAXIMUM_APDU,

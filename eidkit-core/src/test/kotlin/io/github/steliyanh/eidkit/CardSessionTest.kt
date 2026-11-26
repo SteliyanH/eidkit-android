@@ -200,7 +200,7 @@ class CardSessionTest {
     /**
      * **THE DEGRADED READ IS PROVEN TO DEGRADE, ON THE WIRE.**
      *
-     * `EIDREADER_LIBRARY_ARCHITECTURE.md` §2.4 row 2: iOS backed off when a card
+     * The predecessors diverged here: iOS backed off when a card
      * complained about the first chunk size and Android had no fallback at all,
      * so Android failed where iOS recovered. **Exposing a `degrade()` is not the
      * fix — CHANGING WHAT IS ASKED FOR is**, so this reads the expected length

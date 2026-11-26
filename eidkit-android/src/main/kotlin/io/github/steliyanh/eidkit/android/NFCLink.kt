@@ -52,8 +52,7 @@ public interface NFCLink {
      * The largest byte string the link will carry, as the platform reports it.
      *
      * `IsoDep.getMaxTransceiveLength()`. Reported UP rather than assumed, which
-     * is what `EIDREADER_LIBRARY_ARCHITECTURE.md` §2.4 row 3 is about: the
-     * predecessor branched on the concrete transport class inside card logic
+     * is the point: the predecessor branched on the concrete transport class inside card logic
      * instead, and the two branches trimmed their output differently.
      */
     public val maxTransceiveLength: Int

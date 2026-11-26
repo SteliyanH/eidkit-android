@@ -53,7 +53,7 @@ public sealed class RuntimeValue {
  * The values an operation reads from and writes into.
  *
  * [keyType] HAS NO DEFAULT, on purpose. The iOS predecessor hard-coded `.rsa` at
- * both call sites (`EIDREADER_LIBRARY_ARCHITECTURE.md` §2.4 row 9), so a card
+ * both call sites, so a card
  * shipping EC keys would have broken silently.
  *
  * ## THREAD SAFETY: SAFE TO HAND OFF, NEVER SAFE TO SHARE
@@ -352,8 +352,8 @@ public fun interface PreWriteCheck {
 /**
  * Executes a profile's step lists.
  *
- * THIS IS WHERE `EIDREADER_LIBRARY_ARCHITECTURE.md` §2.4 ROWS 1 AND 4 ARE
- * SETTLED. CAN-to-PIN chaining lived in three different Android ViewModels and
+ * THIS IS WHERE TWO OF THE PREDECESSORS' DIVERGENCES ARE SETTLED. CAN-to-PIN
+ * chaining lived in three different Android ViewModels and
  * inside `EIDReader.startReading` on iOS; challenge hashing lived in
  * `CardService.sign()` on one platform and `PACEHandler.getHashedChallenge()` on
  * the other. The ceremony is now declared once, in one profile, and both

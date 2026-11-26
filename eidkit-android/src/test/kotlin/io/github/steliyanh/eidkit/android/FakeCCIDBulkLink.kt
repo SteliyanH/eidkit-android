@@ -8,8 +8,7 @@ package io.github.steliyanh.eidkit.android
  *
  * THIS IS THE POINT OF THE SEAM, AND THE PREDECESSOR IS THE ARGUMENT FOR IT.
  * `CCIDEIDDevice.kt` was twenty-seven kilobytes of protocol with no tests, and
- * `EIDREADER_LIBRARY_ARCHITECTURE.md` §9 risk 3 called it the single riskiest
- * file to extract. Below the seam there are now two calls to `bulkTransfer`.
+ * the single riskiest file to extract. Below the seam there are now two calls to `bulkTransfer`.
  * Everything else — frames, lengths, sequence numbers, chaining, status bits and
  * every error mapping — is driven from here.
  *
