@@ -20,7 +20,7 @@ import io.github.steliyanh.eidkit.core.TransportError
  *
  * ## EVERY CONSTANT IN THIS FILE NAMES ITS CLAUSE
  *
- * war-council.yaml admits a value published in a specification and forbids one
+ * This repository admits a value published in a specification and forbids one
  * that exists because somebody reverse-engineered an applet. Everything here is
  * the first kind: it comes from the USB Device Class Specification for
  * Integrated Circuit(s) Cards Interface Devices, revision 1.1, and it describes

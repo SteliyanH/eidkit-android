@@ -50,8 +50,8 @@ public sealed class TransportError(message: String) : Exception(message) {
      *
      * This is a deliberate, recorded platform-specific case and not drift. It
      * exists because USB CCID is a capability only this platform has
-     * (docs/API-NAMES.md §8, and war-council.yaml: "CCID is Android-only and is
-     * modelled as a capability the transport ADVERTISES"), and CCID is a framing
+     * (docs/API-NAMES.md §8: CCID is Android-only and is modelled as a
+     * capability the transport ADVERTISES), and CCID is a framing
      * protocol THIS LIBRARY SPEAKS. `CCIDCardTransport` reads message types,
      * sequence numbers, slot numbers, declared lengths and chain parameters off
      * the wire and can therefore catch the reader contradicting the
@@ -78,7 +78,7 @@ public sealed class TransportError(message: String) : Exception(message) {
      * diagnostic text for a log and a bug report; it is NOT control flow, and
      * nothing in this library or above it may branch on its content. That rule
      * is the whole of why both predecessors' `errMsg == "..."` comparisons are
-     * forbidden (war-council.yaml, "Typed errors only").
+     * forbidden: errors are typed, and only typed.
      *
      * It carries CCID protocol facts, never card facts: no file identifier, no
      * dedicated-file path, no key reference and no status word. Every value it

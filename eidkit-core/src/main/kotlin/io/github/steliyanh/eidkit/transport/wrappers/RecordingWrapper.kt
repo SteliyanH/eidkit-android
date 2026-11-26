@@ -18,8 +18,7 @@ import kotlin.concurrent.withLock
  * NO TRANSCRIPT CAPTURED FROM A REAL CARD MAY BE COMMITTED TO THIS REPOSITORY.
  * A golden transcript encodes exactly the file identifiers, command headers and
  * key references the constants gate forbids. Public fixtures are synthesised;
- * real recordings stay in the private application repositories
- * (war-council.yaml).
+ * real recordings stay in the private application repositories.
  */
 public class TranscriptEntry(command: ByteArray, response: ByteArray) {
     private val commandStorage: ByteArray = command.copyOf()

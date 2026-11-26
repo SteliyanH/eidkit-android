@@ -438,7 +438,7 @@ class SpecPACEVectorTest {
      * EF.CardAccess is decoded as DER, and the PACE parameters come out of it.
      *
      * The file is BUILT here from the worked example's identifier and domain
-     * parameter, not recorded from a card: war-council.yaml forbids a recorded
+     * parameter, not recorded from a card: this repository forbids a recorded
      * transcript, and a synthesised file exercises the decoder exactly as well.
      */
     @Test
@@ -545,7 +545,7 @@ class SpecPACEVectorTest {
     /**
      * A synthesised EF.CardAccess.
      *
-     * NOT A RECORDING. war-council.yaml forbids a golden transcript captured from
+     * NOT A RECORDING. This repository forbids a golden transcript captured from
      * a real card, because one encodes exactly the constants that must not be
      * here. The identifier and the domain parameter come from the published
      * worked example; the framing is DER.

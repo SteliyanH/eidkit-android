@@ -42,7 +42,7 @@ import org.bouncycastle.crypto.params.ParametersWithIV
  * disagree with another table; a constructor is not. It also removes the
  * question of WHICH installed JCE provider answered, which matters on Android,
  * where the platform ships a stripped BouncyCastle of its own under the same
- * name. **BouncyCastle, and only BouncyCastle** (war-council.yaml), means the
+ * name. **BouncyCastle, and only BouncyCastle**, means the
  * one this module depends on, reached without a provider lookup.
  *
  * ## NO PADDING IS EVER APPLIED HERE

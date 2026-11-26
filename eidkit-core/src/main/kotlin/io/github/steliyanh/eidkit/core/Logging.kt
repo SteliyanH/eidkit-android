@@ -12,7 +12,7 @@ import java.util.logging.Logger
  *
  * `java.util.logging` RATHER THAN `android.util.Log`, AND THAT IS THE MODULE
  * SPLIT SPEAKING. `eidkit-core` is a plain Kotlin/JVM module and nothing in it
- * may import `android.*` (war-council.yaml), so the platform logger is not
+ * may import `android.*`, so the platform logger is not
  * available here — and would make every one of these lines unreachable from a
  * JVM test besides. `java.util.logging` is in the JDK, is routed to logcat by
  * Android's own `AndroidHandler`, and costs the consuming application no

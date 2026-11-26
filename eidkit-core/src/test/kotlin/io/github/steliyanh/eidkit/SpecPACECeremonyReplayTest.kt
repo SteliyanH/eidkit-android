@@ -105,7 +105,7 @@ class SpecPACECeremonyReplayTest {
     /**
      * The chip, answering with the document's values.
      *
-     * NOT A RECORDING. war-council.yaml forbids a golden transcript captured from
+     * NOT A RECORDING. This repository forbids a golden transcript captured from
      * a real card; every octet this chip sends comes out of the published worked
      * example by way of the corpus, and the one value that cannot (the encrypted
      * nonce) is computed here from the document's nonce.

@@ -125,7 +125,7 @@ private const val FILLER_BYTE = 0xAA
 /**
  * Profile fixtures.
  *
- * **EVERY VALUE HERE IS INVENTED AND BELONGS TO NO CARD.** war-council.yaml
+ * **EVERY VALUE HERE IS INVENTED AND BELONGS TO NO CARD.** This repository
  * forbids a real file identifier, path, key reference or status-word meaning
  * anywhere in this repository, fixtures included, and forbids recorded
  * transcripts for the same reason: a recording from a real card encodes exactly

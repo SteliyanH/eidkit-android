@@ -163,7 +163,7 @@ public open class SecurityInfo protected constructor(public val oid: String) {
  * The PACE parameters the card advertises, read from EF.CardAccess at run time.
  *
  * **PACE IS PARAMETERISED BY THE CARD, NEVER BY THE PROFILE.** The card says
- * which algorithm applies and the profile may not override it (war-council.yaml).
+ * which algorithm applies and the profile may not override it.
  * That is the hard line between what is data and what is code, and it is why this
  * type exists at all.
  *
@@ -361,7 +361,7 @@ public class PACEInfo(oid: String, public val version: Int, public val parameter
          * The named curve's parameters, from BouncyCastle's own tables.
          *
          * BOUNCYCASTLE IS THE ONLY PROVIDER THAT SHIPS BRAINPOOL IN PURE JAVA,
-         * which is the whole reason it was chosen (war-council.yaml), and
+         * which is the whole reason it was chosen, and
          * TR-03110 makes Brainpool the default domain-parameter family for eID.
          *
          * @throws CardError.UnsupportedDomainParameters when the name is not an

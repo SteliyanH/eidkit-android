@@ -4,9 +4,9 @@ on:
   push:
   pull_request:
 
-# The gate commands here must be the ones named in war-council.yaml. A CI that
-# runs a divergent set is a CI that proves something other than what the council
-# agreed to.
+# The gate commands here must be the ones README.md lists under Gates. A CI that
+# runs a divergent set is a CI that proves something other than what the README
+# says it proves.
 jobs:
   constants:
     # FIRST, AND ON ITS OWN. A card constant reaching a public history costs a

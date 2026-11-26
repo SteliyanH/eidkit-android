@@ -14,7 +14,7 @@ import org.junit.Test
  * THE PARSER'S INPUT IS HOSTILE BY ASSUMPTION.
  *
  * A profile is supplied by the host application and can redirect which file a
- * certificate is read from, so war-council.yaml says to treat it as code. This
+ * certificate is read from, so it is treated as code. This
  * library also owns the parser — `eidkit-core` may not import `android.*`, so
  * `org.json` is unavailable and the JDK ships none — which means nobody else's
  * hardening applies to it.

@@ -30,7 +30,7 @@ import java.util.Date
  * No corpus vector covers this file — there is no published certificate in the
  * 94 — so the oracle here is different: the format decisions are pinned as
  * ASSERTIONS about the rendering, and the hostile-input behaviour is pinned as a
- * matrix. Every certificate below is SYNTHESISED. war-council.yaml forbids a
+ * matrix. Every certificate below is SYNTHESISED. This repository forbids a
  * recorded transcript, and a real certificate off a card would carry exactly the
  * identifiers this repository must not hold.
  *

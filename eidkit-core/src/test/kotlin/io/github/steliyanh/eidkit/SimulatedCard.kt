@@ -58,7 +58,7 @@ import kotlin.concurrent.withLock
  *
  * ## NOT A RECORDING, AND IT CANNOT BECOME ONE
  *
- * war-council.yaml forbids a transcript captured from a real card, because a
+ * This repository forbids a transcript captured from a real card, because a
  * recording encodes exactly the identifiers the constants gate forbids. **No
  * file identifier, key reference or status word is written in this file.** The
  * files this card serves are keyed by identifiers read out of the profile
@@ -425,7 +425,7 @@ class PACEChip(private val cardAccess: CardAccess, private val nonce: ByteArray,
  *
  * **IT IS EVIDENCE PRECISELY BECAUSE IT IS THE OTHER DIRECTION.** A test that
  * used `SecureMessaging` to check `SecureMessaging` would be the
- * symmetric-agreement shape war-council.yaml names — two implementations
+ * symmetric-agreement shape — two implementations
  * computing the same wrong answer and agreeing. This recomputes the checksum
  * from the clause and REFUSES a command whose checksum does not verify, so a
  * terminal that authenticated the wrong octets, or advanced its counter at the

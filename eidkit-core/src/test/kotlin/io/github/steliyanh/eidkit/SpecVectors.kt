@@ -15,8 +15,7 @@ import java.security.MessageDigest
  * [SharedArtefactParityTest] pins the schema and the template. That is the whole
  * point of copying it rather than writing a second one: **two implementations
  * that agree with each other can be wrong together, and only a spec-derived
- * oracle held byte-identical on both sides can say so** (war-council.yaml,
- * extraction discipline). A corpus that drifts is worse than no corpus, because
+ * oracle held byte-identical on both sides can say so**. A corpus that drifts is worse than no corpus, because
  * it looks like a check.
  *
  * A FAILING VECTOR MEANS THIS PLATFORM'S CODE IS WRONG. No vector may be

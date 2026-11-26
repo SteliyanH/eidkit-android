@@ -31,7 +31,7 @@ package io.github.steliyanh.eidkit.profile
  *
  * THE INPUT IS HOSTILE BY ASSUMPTION. A profile is supplied by the host
  * application, and a profile that can redirect which file a certificate is read
- * from is security-relevant — war-council.yaml says to treat it as code. So the
+ * from is security-relevant, and is treated as code. So the
  * parser has a nesting bound, rejects trailing content, rejects duplicate keys
  * and never indexes past the end of its input.
  */

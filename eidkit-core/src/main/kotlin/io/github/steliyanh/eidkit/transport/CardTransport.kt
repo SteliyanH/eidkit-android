@@ -14,7 +14,7 @@ package io.github.steliyanh.eidkit.transport
  * here.
  *
  * [isRemovable] IS WHERE USB CCID LIVES IN THE TYPE SYSTEM. USB readers are an
- * Android-only capability, and war-council.yaml requires it be modelled as
+ * Android-only capability, and it is required to be modelled as
  * something the transport ADVERTISES rather than something a layer above
  * assumes. No code above this file may ask which kind of reader is attached.
  *

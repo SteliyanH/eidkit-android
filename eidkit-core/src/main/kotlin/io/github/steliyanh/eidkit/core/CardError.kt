@@ -111,7 +111,7 @@ public sealed class CardError(message: String) : Exception(message) {
      *
      * THE ONE CASE NAME THAT LEGITIMATELY DIFFERS between the two platforms:
      * iOS spells it `openSSL`, because that is what is underneath it there.
-     * BouncyCastle is settled for this platform (war-council.yaml) — it is the
+     * BouncyCastle is settled for this platform — it is the
      * only provider that ships Brainpool curves in pure Java, and BSI TR-03110
      * makes Brainpool the default domain-parameter family for eID.
      */

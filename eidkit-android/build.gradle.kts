@@ -44,7 +44,7 @@ dependencies {
 
     // THIS MODULE HAS JVM UNIT TESTS, AND THAT IS THE POINT OF THE SEAMS.
     //
-    // war-council.yaml says this module holds ONLY the platform handles, and it
+    // This module holds ONLY the platform handles, by design, and it
     // still does: `IsoDepNFCLink` and `UsbCCIDBulkLink` are the platform, and
     // between them they are under a hundred lines of forwarding. What sits ABOVE
     // them — capability derivation, length guards, CCID frame assembly and
@@ -54,8 +54,8 @@ dependencies {
     //
     // These tests need no emulator, no device, no card and no `android.*` class:
     // they drive `NFCLink` and `CCIDBulkLink` fakes, and they run under
-    // `testDebugUnitTest`, which `./gradlew test` — the gate named in
-    // war-council.yaml — already invokes. No gate is weakened and none is added.
+    // `testDebugUnitTest`, which `./gradlew test` — the tests gate README.md
+    // lists — already invokes. No gate is weakened and none is added.
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
 }

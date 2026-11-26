@@ -12,7 +12,7 @@ compileSdk = "37"
 minSdk = "24"
 targetSdk = "37"
 
-# BouncyCastle is SETTLED for this platform (war-council.yaml). It is the only
+# BouncyCastle is SETTLED for this platform. It is the only
 # provider that ships Brainpool curves in pure Java, which BSI TR-03110 makes
 # the default domain-parameter family for PACE. No JNI, no per-ABI packaging.
 bouncycastle = "1.85.2"

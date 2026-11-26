@@ -49,7 +49,7 @@ import org.junit.Test
  *
  * Nothing in this library branches on it and nothing here suggests anything
  * should — that is the `errMsg == "..."` pattern both predecessors used and
- * war-council.yaml forbids. These assertions read the string; they do not model
+ * this library forbids. These assertions read the string; they do not model
  * a caller that would.
  */
 class CCIDProtocolViolationTest {

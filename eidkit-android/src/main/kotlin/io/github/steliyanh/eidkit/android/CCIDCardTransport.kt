@@ -25,7 +25,7 @@ import java.util.concurrent.atomic.AtomicInteger
  *
  * ## IT IS A CAPABILITY, NOT AN ASSUMPTION
  *
- * war-council.yaml requires that USB support be modelled as something the
+ * The rule is that USB support is modelled as something the
  * transport ADVERTISES — through [CardTransportCapabilities] — and never as
  * something a layer above assumes. `EIDREADER_LIBRARY_ARCHITECTURE.md` §2.4 row
  * 3 is what that rule is written against: the predecessor's `readCertificate()`
@@ -552,7 +552,7 @@ public class CCIDCardTransport(
      *
      * [reason] is diagnostic text. **NOTHING MAY BRANCH ON IT** — that is the
      * `errMsg == "..."` pattern both predecessors used as control flow, and
-     * war-council.yaml forbids it. Every value it interpolates came off the wire
+     * this library forbids it. Every value it interpolates came off the wire
      * at run time; it carries CCID facts and never card facts.
      */
     private fun violation(reason: String): TransportError {

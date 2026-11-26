@@ -264,8 +264,8 @@ back.
 
 ## Gates
 
-Defined in `war-council.yaml`, run in `.github/workflows/gates.yml`, and these
-are the commands, not a paraphrase of them:
+Run in `.github/workflows/gates.yml`, and these are the commands, not a
+paraphrase of them:
 
 ```
 tools/no-card-constants.sh     # first, always, on the full history
