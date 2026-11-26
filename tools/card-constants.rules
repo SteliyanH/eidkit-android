@@ -147,7 +147,7 @@ run  guardByteRun  3  decimal           ^tools/
 # published as a file. Three bytes, and the bare-hex pass is OFF: prose is full
 # of dates, versions, object identifiers and abbreviated commit names, and a
 # gate that fires on those is a gate people route around.
-run  proseByteRun  3  prefixed,decimal  ^(COMMIT_MSG|docs/.*|.*\.md|war-council\.yaml|NOTICE)$
+run  proseByteRun  3  prefixed,decimal  ^(COMMIT_MSG|docs/.*|.*\.md|NOTICE)$
 
 # ── Lines that bind a reference to a byte ─────────────────────────────────
 # Names no value, so it fires for every card rather than for one. The iOS twin

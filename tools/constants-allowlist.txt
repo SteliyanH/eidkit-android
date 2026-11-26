@@ -115,7 +115,7 @@ keyReferenceBinding|eidkit-core/src/test/kotlin/io/github/steliyanh/eidkit/SpecV
 # tree. On 2026-09-08 the Kotlin package moved from `io.github.eidkit` to
 # `io.github.steliyanh.eidkit` — the `eidkit` GitHub organisation the old
 # coordinates named is not owned, so the namespace was unprovable at publication
-# (docs/API-NAMES.md, and the coordinates convention in war-council.yaml). The
+# (docs/API-NAMES.md). The
 # directories moved with `git mv`, so every commit before that rename still
 # presents these files at `.../io/github/eidkit/...`.
 #
@@ -327,5 +327,5 @@ unexplainedByteRun|eidkit-core/src/test/kotlin/io/github/steliyanh/eidkit/Shared
 # message. A bare COMMIT_MSG path would exempt every commit message forever;
 # the parser rejects it as malformed.
 
-keyReferenceBinding|COMMIT_MSG@9dd33749:8|0B11|The numerals of the citation "ICAO 9303-11 §9.7.1" on a line that also carries the words "signing key" — the message explaining WHY the signing digest was decoupled from key derivation. The rule read the specification's NAME as byte values (39 as decimal 0x27 does not occur here; 11 reads as decimal 0x0B and as bare hex 0x11). There is no key reference on the line; there is a published clause being cited.
-proseByteRun|COMMIT_MSG@462e4dcb:25|010203|The message RECORDING that byteArrayOf(1, 2, 3) — an invented placeholder datum — was rewritten out of the tree because test data has no more right to an unexplained byte run than shipped code. The run the rule reassembled is the placeholder being quoted in the past tense; the commit is the one that removed it.
+keyReferenceBinding|COMMIT_MSG@a0034b27:8|0B11|The numerals of the citation "ICAO 9303-11 §9.7.1" on a line that also carries the words "signing key" — the message explaining WHY the signing digest was decoupled from key derivation. The rule read the specification's NAME as byte values (39 as decimal 0x27 does not occur here; 11 reads as decimal 0x0B and as bare hex 0x11). There is no key reference on the line; there is a published clause being cited.
+proseByteRun|COMMIT_MSG@bde54dc5:25|010203|The message RECORDING that byteArrayOf(1, 2, 3) — an invented placeholder datum — was rewritten out of the tree because test data has no more right to an unexplained byte run than shipped code. The run the rule reassembled is the placeholder being quoted in the past tense; the commit is the one that removed it.
