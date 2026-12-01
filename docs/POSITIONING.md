@@ -211,13 +211,16 @@ every decision above either seam runs on a plain JVM against a fake.
 
 A positioning document that only lists strengths is worth nothing. In plain terms:
 
-**No real card has ever touched this code.** Every test is synthetic. The
-cryptographic primitives are checked against published vectors, which is
-meaningful, but it is not the same as a successful session with physical
-hardware. A green CI run is not card proof and must never be described as one.
-Treat this as unproven until that happens.
+**One real card has met this code, and it found a defect.** Every test is
+synthetic. The cryptographic primitives are checked against published vectors,
+which is meaningful, but the first real card still found what the suite missed:
+secure messaging passed warning-status responses up without verifying them.
+That is fixed and covered by tests, but the fixed build has not yet completed a
+session with physical hardware. A green CI run is not card proof and must never
+be described as one. Treat this as unproven until it does.
 
-**Nothing is published.** No remote, no tag, no artifact.
+**Nothing is released.** The repository is pushed, but there is no tag and no
+artifact.
 
 **There is no thread sanitizer here, and that is a real gap against the twin.**
 Kotlin has no `Sendable` and there is no JVM equivalent on this toolchain, so the

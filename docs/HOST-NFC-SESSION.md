@@ -4,8 +4,9 @@ Both transports named here are implemented. `NFCCardTransport` speaks to
 `IsoDep` and `CCIDCardTransport` speaks USB CCID, each through a seam thin
 enough that every decision above it runs on a plain JVM against a fake; what
 still needs a device is listed in each transport's KDoc and is about ten lines,
-none of it a decision. **No real card has touched this code**, which is the
-limitation that does stand. [`API-NAMES.md`](API-NAMES.md) is the per-type
+none of it a decision. **No build with the current code has been proven
+against a real card** — the one card it has met found a defect, since fixed but
+not re-proven — which is the limitation that does stand. [`API-NAMES.md`](API-NAMES.md) is the per-type
 contract.
 
 EIDKit owns no `IsoDep`, no `NfcAdapter`, no `UsbManager` and no `Activity`. It

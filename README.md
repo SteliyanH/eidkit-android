@@ -83,10 +83,14 @@ test`. How many tests that is, is asserted by CI rather than written here,
 because a count in a README is a claim that goes stale in silence. What is
 actually unproven is narrower and harder:
 
-* **No real card has ever touched this code.** A green CI run is not card proof
-  and must never be described as one. Proof against a real card, run through a
-  consuming application, is the bar for a tagged release.
-* **Nothing is published.** No remote, no tag, no artifact.
+* **One real card has met this code, and the fix it forced is not yet
+  re-proven.** That card found a defect every test had missed: secure messaging
+  passed warning-status responses up without verifying them
+  (`SecureMessagingWarningStatusTest` now covers it). A green CI run is not
+  card proof and must never be described as one. Proof against a real card, run
+  through a consuming application, is the bar for a tagged release.
+* **Nothing is released.** The repository is pushed, but there is no tag and no
+  artifact.
 * **What needs a device has no device test.** `NFCCardTransport` and
   `CCIDCardTransport` live in `eidkit-android` behind the `NFCLink` and
   `CCIDBulkLink` seams, so every decision above the seam is executed on a plain

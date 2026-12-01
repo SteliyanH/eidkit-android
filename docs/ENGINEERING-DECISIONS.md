@@ -518,8 +518,11 @@ having the matrix.
 [`POSITIONING.md`](POSITIONING.md) lists these for someone deciding whether to
 adopt the library. The short form:
 
-* **No real card has touched this code.** Every test is synthetic, and no amount
-  of green CI moves that.
+* **One real card, and the fix it forced is not yet re-proven.** Every test is
+  synthetic. The one real card this library has met found a defect the whole
+  suite missed, in how `unprotect` handled warning status words
+  (`SecureMessagingWarningStatusTest`); the fix has not yet been run against a
+  card, and no amount of green CI moves that.
 * **What needs a device has no device test.** Both transports sit behind seams
   thin enough that every decision above them runs on a plain JVM against a fake.
   What still needs a device is listed in each transport's KDoc and is about ten
