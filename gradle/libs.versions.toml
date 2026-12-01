@@ -16,7 +16,7 @@ targetSdk = "37"
 # provider that ships Brainpool curves in pure Java, which BSI TR-03110 makes
 # the default domain-parameter family for PACE. No JNI, no per-ABI packaging.
 bouncycastle = "1.85.2"
-bouncycastle-pkix = "1.85"
+bouncycastle-pkix = "1.87"
 
 coroutines = "1.11.0"
 junit = "4.13.2"
