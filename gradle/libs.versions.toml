@@ -3,7 +3,7 @@
 # with, so a reviewer moving between the two repositories meets one Gradle,
 # one AGP and one Kotlin.
 agp = "9.3.2"
-kotlin = "2.4.10"
+kotlin = "2.4.21"
 ktlint-plugin = "14.2.0"
 
 compileSdk = "37"
