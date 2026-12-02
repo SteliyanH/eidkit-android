@@ -7,6 +7,12 @@ updates:
     directory: /
     schedule:
       interval: monthly
+    # setup-gradle stays on v4. From v6 its caching is a proprietary component
+    # whose terms of use an upgrade accepts; an MIT project does not take that
+    # on through a bot's pull request. Minor and patch releases still come in.
+    ignore:
+      - dependency-name: gradle/actions/setup-gradle
+        update-types: ["version-update:semver-major"]
     groups:
       actions:
         patterns: ["*"]
