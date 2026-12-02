@@ -3,7 +3,7 @@
 # with, so a reviewer moving between the two repositories meets one Gradle,
 # one AGP and one Kotlin.
 agp = "9.5.3"
-kotlin = "2.4.10"
+kotlin = "2.4.21"
 ktlint-plugin = "14.2.0"
 
 compileSdk = "37"
@@ -16,7 +16,7 @@ targetSdk = "37"
 # provider that ships Brainpool curves in pure Java, which BSI TR-03110 makes
 # the default domain-parameter family for PACE. No JNI, no per-ABI packaging.
 bouncycastle = "1.87"
-bouncycastle-pkix = "1.85"
+bouncycastle-pkix = "1.87"
 
 coroutines = "1.11.0"
 junit = "4.13.2"
