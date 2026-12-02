@@ -250,6 +250,43 @@ class CardSessionTest {
         assertEquals(chunk, transport.sent[1].le)
     }
 
+    /**
+     * WATCHED TO FAIL BEFORE THE FIX. A file that is one BER object, as a
+     * certificate is, is cut at the length the object declares, so an object
+     * whose last octet is zero keeps it. Trimming every trailing zero took it
+     * off, and a certificate whose signature ended in one stopped parsing.
+     */
+    @Test
+    fun aWholeFileReadKeepsAnObjectThatEndsInAZeroOctet() = runBlocking {
+        val structure = berStructure(filler(40) + ByteArray(1))
+        val (session, _) = sessionOver(success(structure + ByteArray(16)))
+        assertArrayEquals(structure, session.readBinaryWholeFile())
+    }
+
+    /** Something other than padding after the object: nothing is cut at its length. */
+    @Test
+    fun aWholeFileReadOfAnObjectWithMoreAfterItOnlyLosesTheZeroes() = runBlocking {
+        val structure = berStructure(filler(40))
+        val trailer = filler(3)
+        val (session, _) = sessionOver(success(structure + trailer + ByteArray(16)))
+        assertArrayEquals(structure + trailer, session.readBinaryWholeFile())
+    }
+
+    /** A one-octet file is that octet, not an empty object whose length is padding. */
+    @Test
+    fun aWholeFileReadOfOneOctetIsThatOctet() = runBlocking {
+        val octet = filler(1)
+        val (session, _) = sessionOver(success(octet + ByteArray(16)))
+        assertArrayEquals(octet, session.readBinaryWholeFile())
+    }
+
+    /** An answer of nothing but padding is an empty file, not an object of tag zero. */
+    @Test
+    fun aWholeFileReadOfOnlyPaddingIsEmpty() = runBlocking {
+        val (session, _) = sessionOver(success(ByteArray(16)))
+        assertEquals(0, session.readBinaryWholeFile().size)
+    }
+
     /** A whole-file read is ONE extended-length command, and the padding comes off. */
     @Test
     fun aWholeFileReadTrimsTheCardsPadding() = runBlocking {

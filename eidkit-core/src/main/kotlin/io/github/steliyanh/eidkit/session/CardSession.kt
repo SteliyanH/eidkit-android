@@ -8,6 +8,7 @@ import io.github.steliyanh.eidkit.core.Log
 import io.github.steliyanh.eidkit.core.StatusWord
 import io.github.steliyanh.eidkit.core.asn1Length
 import io.github.steliyanh.eidkit.core.debug
+import io.github.steliyanh.eidkit.core.leadingEncodedObject
 import io.github.steliyanh.eidkit.core.trimEnd
 import io.github.steliyanh.eidkit.core.unwrapDO
 import io.github.steliyanh.eidkit.core.wrapDO
@@ -393,8 +394,11 @@ public class CardSession(public val profile: CardProfile, private val chain: Car
     /**
      * READ BINARY for the whole file in one extended-length command.
      *
-     * The trailing zero octets are trimmed, because a card that answers a
-     * whole-file read pads the response out to the length that was asked for.
+     * A card that answers a whole-file read pads the response out to the
+     * length that was asked for. When the file is one BER object, as a
+     * certificate is, it is cut at the length the object declares, so an
+     * object that ends in a zero octet keeps it. Anything else has its trailing
+     * zero octets trimmed, which is all that can be done without a length.
      */
     public suspend fun readBinaryWholeFile(): ByteArray {
         // spec-cite ISO 7816-4 §11.2.3 and §5.1 — READ BINARY at offset zero
@@ -403,7 +407,8 @@ public class CardSession(public val profile: CardProfile, private val chain: Car
         val command = CommandAPDU.fromRawEncoding(
             byteArrayOf(0x00, 0xB0.toByte(), 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00),
         )
-        return transmit(command).data.trimEnd()
+        val data = transmit(command).data
+        return leadingEncodedObject(data) ?: data.trimEnd()
     }
 
     /** MANAGE SECURITY ENVIRONMENT. */

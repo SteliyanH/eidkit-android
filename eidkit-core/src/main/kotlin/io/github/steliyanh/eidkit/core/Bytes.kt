@@ -86,6 +86,46 @@ internal fun unpad(toUnpad: ByteArray): ByteArray {
 }
 
 /**
+ * The single BER object [data] starts with, cut at the length it declares, when
+ * nothing but zero octets follows it; null when [data] is not shaped that way.
+ *
+ * WHY A WHOLE-FILE READ ASKS THIS FIRST. A card pads a whole-file READ BINARY
+ * with zeroes, and [trimEnd] takes them off, but it cannot tell padding from
+ * the file's own last octets. A certificate whose signature happens to end in
+ * a zero — about one in 256 — came back shorter than the card stored it and no
+ * longer parsed. An object that says how long it is needs no guessing.
+ *
+ * A leading zero octet is never an object here: tag zero is BER's
+ * end-of-contents marker, and an all-zero answer is an empty file. Nor is an
+ * object with no content: a file holding the single octet `X` would otherwise
+ * read as "tag X, length zero" and keep a padding octet as its length.
+ */
+internal fun leadingEncodedObject(data: ByteArray): ByteArray? {
+    if (data.isEmpty() || data[0] == ZERO_BYTE) return null
+    // spec-cite ISO/IEC 8825-1 (BER) 8.1.2.4 — a first octet whose low five
+    // bits are all set begins a high-tag-number form, continued while bit 8 of
+    // each following octet is set.
+    var index = 1
+    if ((data[0].toInt() and HIGH_TAG_NUMBER_FORM) == HIGH_TAG_NUMBER_FORM) {
+        while (index < data.size && (data[index].toInt() and LONG_FORM_FLAG) != 0) index += 1
+        index += 1
+    }
+    if (index >= data.size) return null
+    val (length, lengthFieldSize) = try {
+        asn1Length(data, index)
+    } catch (_: CardError) {
+        return null
+    }
+    if (length == 0) return null
+    val end = index + lengthFieldSize + length
+    if (end > data.size) return null
+    for (position in end until data.size) {
+        if (data[position] != ZERO_BYTE) return null
+    }
+    return data.copyOfRange(0, end)
+}
+
+/**
  * The array with its trailing zero octets removed, or empty when it is all
  * zeroes.
  *
@@ -116,6 +156,9 @@ internal fun binToHexRep(value: ByteArray): String = value.joinToString("") { "%
 
 /** The zero octet, named so a padding loop does not read as a bare literal. */
 private const val ZERO_BYTE: Byte = 0
+
+/** spec-cite ISO/IEC 8825-1 (BER) 8.1.2.4 — the low five bits that mark a high tag number. */
+private const val HIGH_TAG_NUMBER_FORM = 0x1F
 
 /**
  * Decodes a BER length field.
