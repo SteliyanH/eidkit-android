@@ -317,7 +317,7 @@ intended actually happens. The error type and its wording are the twin's.
 
 | Contract name | Status | Note |
 |---|---|---|
-| `CardError` — all 27 cases | **present** | `openSSL` is `BouncyCastle` here, the one legitimate difference |
+| `CardError` — all 28 cases | **present** | `openSSL` is `BouncyCastle` here, the one legitimate difference |
 | `TransportError` — all 12 cases | **present** | **Plus one ANDROID-ONLY thirteenth, `ProtocolViolation(reason)`** — see §3.1 below. The twin must NOT mirror it. Pinned by `MirroredNamesTest.transportErrorIsTheTwinsTwelveCasesPlusOneAndroidOnlyCase` |
 | `ProfileError` — all 13 cases | **present** | The thirteenth is `NoWriteStepToGuard(operation)`, added on both platforms in one review with the pre-write seam — see §6.3 |
 | `PACEStep` — all 6 cases | **present** | |

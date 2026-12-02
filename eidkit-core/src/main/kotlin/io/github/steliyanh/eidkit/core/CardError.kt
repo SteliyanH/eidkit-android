@@ -44,6 +44,21 @@ public sealed class CardError(message: String) : Exception(message) {
 
     public data object AuthenticationMethodBlocked : CardError("the authentication method is blocked")
 
+    /**
+     * The card answered the start of PACE with the PIN by saying the PIN is
+     * SUSPENDED: one attempt is left, and the card will not spend it until the
+     * holder has proved possession of the card with the CAN.
+     *
+     * NO PIN WAS SENT. This is raised from MSE:Set AT, before any password
+     * reaches the card, so it costs nothing. Supply the CAN as well and run the
+     * operation again: a profile that establishes PACE with the CAN before the
+     * PIN resumes the PIN, and a successful PIN then resets the counter.
+     *
+     * It is NOT [WrongPin]. Reporting it as one told the holder their PIN was
+     * wrong when the card had not been asked.
+     */
+    public data object PinSuspended : CardError("the PIN is suspended: supply the CAN and retry")
+
     public data object ConditionsOfUseNotSatisfied : CardError("conditions of use not satisfied")
 
     public data object SecurityStatusNotSatisfied : CardError("security status not satisfied")

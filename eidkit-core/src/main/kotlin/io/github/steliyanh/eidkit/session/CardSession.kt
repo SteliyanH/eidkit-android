@@ -495,7 +495,32 @@ public class CardSession(public val profile: CardProfile, private val chain: Car
             data = oidBytes + passwordBytes + domainBytes,
             le = null,
         )
-        transmit(command)
+        // THE RETRY COUNTER IS A WARNING HERE, NOT A FAILURE. MSE:Set AT
+        // announces which password PACE will use, and a card answers it with
+        // that password's remaining attempts when they are fewer than the
+        // initial count. Nothing has been verified yet, so it cannot mean the
+        // password was wrong. Treating it as `WrongPin` meant that after ONE
+        // mistyped PIN this library refused to try the PIN again at all, and
+        // when one attempt was left it told the holder their PIN was wrong when
+        // the card had not been asked.
+        //
+        // spec-cite BSI TR-03110 part 3 §B.11.1 — MSE:Set AT for PACE may
+        // answer with the password's retry counter.
+        // spec-cite ISO 7816-4 §5.1.3, table 6 — SW1 63 with SW2 CX is a
+        // warning carrying a counter X.
+        val response = transmit(command, accepting = listOf(RETRY_COUNTER_WARNING))
+        if (RETRY_COUNTER_WARNING.matches(response.statusWord)) {
+            val attemptsLeft = response.statusWord.sw2.toInt() and 0x0F
+            when (attemptsLeft) {
+                // No attempt left: nothing PACE could do would succeed.
+                0 -> throw CardError.AuthenticationMethodBlocked
+                // One attempt left: the PIN is suspended until PACE with the
+                // CAN has succeeded. A suspended password is not tried, so the
+                // last attempt is never spent from here.
+                1 -> throw CardError.PinSuspended
+                else -> Log.transport.debug { "PACE: the card reports $attemptsLeft attempts left; continuing" }
+            }
+        }
     }
 
     /**
@@ -547,6 +572,14 @@ public class CardSession(public val profile: CardProfile, private val chain: Car
     internal fun error(statusWord: StatusWord) = profile.statusWords.error(statusWord)
 
     private companion object {
+        /**
+         * A status word carrying a retry counter.
+         *
+         * spec-cite ISO 7816-4 §5.1.3, table 6 — SW1 63 with SW2 CX: a warning,
+         * the counter in the low nibble.
+         */
+        private val RETRY_COUNTER_WARNING: StatusWordPattern = checkNotNull(StatusWordPattern.parse("63C?"))
+
         /** Operation preconditions are written `pace:<credential>` in the profile. */
         const val REQUIREMENT_PREFIX = "pace:"
 

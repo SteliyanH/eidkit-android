@@ -19,6 +19,7 @@ import io.github.steliyanh.eidkit.profile.StatusWordMapping
 import io.github.steliyanh.eidkit.profile.StatusWordPattern
 import io.github.steliyanh.eidkit.profile.StatusWordTable
 import io.github.steliyanh.eidkit.profile.StepInterpreter
+import io.github.steliyanh.eidkit.protocols.SecurityInfo
 import io.github.steliyanh.eidkit.session.CardSession
 import io.github.steliyanh.eidkit.session.ChunkedReadPolicy
 import io.github.steliyanh.eidkit.transport.CommandAPDU
@@ -479,6 +480,69 @@ class CardSessionTest {
         session.markCredentialEstablished("userPin")
         assertTrue("the earlier list did not change underneath its reader", before.isEmpty())
         assertEquals(listOf("userPin"), session.establishedCredentials)
+    }
+
+    // ── MSE:Set AT and the password's retry counter ───────────────────────
+
+    /**
+     * The status word a card answers MSE:Set AT with when [attemptsLeft]
+     * attempts remain: the ISO retry-counter pattern with the counter filled
+     * in, found through the table rather than written down.
+     */
+    private fun retryCounter(attemptsLeft: Int): StatusWord = statusWordFor(
+        isoPatternFor(StatusWordMapping.KnownError.wrongPin),
+        wildcard = "%X".format(attemptsLeft).single(),
+    )
+
+    private fun announcePACE(session: CardSession) = runBlocking {
+        // Any of the fictional profile's invented references: the scripted card
+        // answers by script, so which one is announced does not matter.
+        session.setAuthenticationTemplate(
+            SecurityInfo.idPACEDHGMAESCBCCMAC128,
+            keyReference = profile.credentials.values.first().keyReference,
+            domainId = null,
+        )
+    }
+
+    /**
+     * WATCHED TO FAIL BEFORE THE FIX: the warning was read as `WrongPin(2)` and
+     * PACE stopped, so after one mistyped PIN this library would never try the
+     * PIN again. A counter on MSE:Set AT is a warning; nothing has been verified.
+     */
+    @Test
+    fun aRetryCounterWarningOnMSESetATLetsPACEContinue() {
+        val (session, transport) = sessionOver(ResponseAPDU(ByteArray(0), retryCounter(2)))
+        announcePACE(session)
+        assertTrue("the announcement was sent and answered", transport.isScriptExhausted)
+    }
+
+    /**
+     * WATCHED TO FAIL BEFORE THE FIX: one attempt left was reported as
+     * `WrongPin(1)` although no PIN had been sent. It is a suspended PIN, which
+     * the CAN resumes, and it stops here so the last attempt is never spent.
+     */
+    @Test
+    fun oneAttemptLeftOnMSESetATIsASuspendedPin() {
+        val (session, transport) = sessionOver(ResponseAPDU(ByteArray(0), retryCounter(1)))
+        val failure = failingWithCardError { announcePACE(session) }
+        assertEquals(CardError.PinSuspended, failure)
+        assertEquals("nothing after the announcement reached the card", 1, transport.sent.size)
+    }
+
+    @Test
+    fun noAttemptLeftOnMSESetATIsABlockedMethod() {
+        val (session, transport) = sessionOver(ResponseAPDU(ByteArray(0), retryCounter(0)))
+        val failure = failingWithCardError { announcePACE(session) }
+        assertEquals(CardError.AuthenticationMethodBlocked, failure)
+        assertEquals("nothing after the announcement reached the card", 1, transport.sent.size)
+    }
+
+    /** A counter still means a wrong PIN where a PIN WAS checked: VERIFY. */
+    @Test
+    fun aRetryCounterOutsideMSESetATIsStillAWrongPin() {
+        val (session, _) = sessionOver(ResponseAPDU(ByteArray(0), retryCounter(2)))
+        val failure = failingWithCardError { session.transmit(anyCommand()) }
+        assertTrue("VERIFY's counter keeps its ISO meaning", failure is CardError.WrongPin && failure.attemptsLeft == 2)
     }
 
     // ── Helpers ───────────────────────────────────────────────────────────

@@ -147,6 +147,10 @@ try {
 } catch (e: CardError.WrongPin) {
     // Typed, with the retry counter intact. Never match on an error's text.
     showRetryCounter(e.attemptsLeft)
+} catch (e: CardError.PinSuspended) {
+    // One attempt left, and the card will not spend it until the CAN has
+    // been proved. No PIN was sent. Ask for the CAN and run it again.
+    askForCan()
 } catch (e: CardError.AuthenticationMethodBlocked) {
     showBlocked()
 }
