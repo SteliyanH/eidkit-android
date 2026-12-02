@@ -2,7 +2,7 @@
 # Matched to the toolchain the predecessor Android application already builds
 # with, so a reviewer moving between the two repositories meets one Gradle,
 # one AGP and one Kotlin.
-agp = "9.3.2"
+agp = "9.5.3"
 kotlin = "2.4.10"
 ktlint-plugin = "14.2.0"
 
