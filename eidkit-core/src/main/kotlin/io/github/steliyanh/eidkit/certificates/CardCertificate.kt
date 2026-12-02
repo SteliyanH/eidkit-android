@@ -5,12 +5,19 @@ package io.github.steliyanh.eidkit.certificates
 
 import io.github.steliyanh.eidkit.core.CardError
 import io.github.steliyanh.eidkit.core.calcSHA1Hash
+import io.github.steliyanh.eidkit.profile.CardKeyType
 import org.bouncycastle.asn1.ASN1Encoding
 import org.bouncycastle.asn1.ASN1ObjectIdentifier
 import org.bouncycastle.asn1.ASN1Primitive
+import org.bouncycastle.asn1.pkcs.PKCSObjectIdentifiers
+import org.bouncycastle.asn1.pkcs.RSAPublicKey
 import org.bouncycastle.asn1.x500.X500Name
 import org.bouncycastle.asn1.x500.style.IETFUtils
 import org.bouncycastle.asn1.x509.Time
+import org.bouncycastle.asn1.x9.ECNamedCurveTable
+import org.bouncycastle.asn1.x9.X962Parameters
+import org.bouncycastle.asn1.x9.X9ECParameters
+import org.bouncycastle.asn1.x9.X9ObjectIdentifiers
 import java.io.IOException
 import java.math.BigInteger
 import java.time.Instant
@@ -230,6 +237,60 @@ public class CardCertificate private constructor(
                 throw CardError.MalformedCertificate
             }
         }
+
+        /**
+         * The length, in octets, of a signature made with the key this
+         * certificate carries, or null when that key is not a [keyType] key.
+         *
+         * RSA: the modulus, rounded up to whole octets. EC: twice the curve
+         * order, rounded up — the plain `r || s` form a card returns from
+         * PERFORM SECURITY OPERATION. Both are the key's own size, so a card
+         * generation that moves to a larger key needs no profile change.
+         *
+         * @throws CardError.MalformedCertificate when the certificate or its
+         *   public key cannot be read, or an EC key names no known curve.
+         */
+        internal fun signatureLength(derEncoded: ByteArray, keyType: CardKeyType): Int? {
+            val keyInfo = try {
+                decode(derEncoded.copyOf()).subjectPublicKeyInfo
+            } catch (_: RuntimeException) {
+                throw CardError.MalformedCertificate
+            }
+            val algorithm = keyInfo.algorithm.algorithm
+            // spec-cite RFC 3279 §2.3.1 and RFC 5480 §2.1.1 — the RSA and EC
+            // public key algorithm identifiers and the EC named-curve
+            // parameters. CardKeyType below is the caller's choice of key
+            // KIND; no card's key reference appears here.
+            return try {
+                when (keyType) {
+                    CardKeyType.rsa -> if (algorithm in RSA_KEY_ALGORITHMS) {
+                        octetsFor(RSAPublicKey.getInstance(keyInfo.parsePublicKey()).modulus.bitLength())
+                    } else {
+                        null
+                    }
+                    CardKeyType.ec -> if (algorithm == X9ObjectIdentifiers.id_ecPublicKey) {
+                        val parameters = X962Parameters.getInstance(keyInfo.algorithm.parameters)
+                        val curve = if (parameters.isNamedCurve) {
+                            ECNamedCurveTable.getByOID(ASN1ObjectIdentifier.getInstance(parameters.parameters))
+                        } else {
+                            X9ECParameters.getInstance(parameters.parameters)
+                        } ?: throw CardError.MalformedCertificate
+                        2 * octetsFor(curve.n.bitLength())
+                    } else {
+                        null
+                    }
+                }
+            } catch (_: RuntimeException) {
+                throw CardError.MalformedCertificate
+            } catch (_: IOException) {
+                throw CardError.MalformedCertificate
+            }
+        }
+
+        private fun octetsFor(bits: Int): Int = (bits + Byte.SIZE_BITS - 1) / Byte.SIZE_BITS
+
+        /** Plain RSA keys and RSA keys restricted to PSS both sign at the modulus length. */
+        private val RSA_KEY_ALGORITHMS = setOf(PKCSObjectIdentifiers.rsaEncryption, PKCSObjectIdentifiers.id_RSASSA_PSS)
 
         /**
          * Parses a PEM-encoded certificate.

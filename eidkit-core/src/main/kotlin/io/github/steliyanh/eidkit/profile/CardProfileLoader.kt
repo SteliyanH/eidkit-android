@@ -189,9 +189,16 @@ public object CardProfileLoader {
         for (keyType in CardKeyType.entries) {
             val slot = entry.optionalCursor(keyType.wireValue) ?: continue
             slot.requireOnly(setOf("ref", "signatureLength"))
-            val signatureLength = slot.cursor("signatureLength").int()
-            if (signatureLength <= 0) {
-                throw ProfileError.InvalidValue("${slot.path}.signatureLength", "must be positive")
+            val length = slot.cursor("signatureLength")
+            val signatureLength: Int? = if (length.isString()) {
+                if (length.string() != AUTOMATIC_SIGNATURE_LENGTH) {
+                    throw ProfileError.InvalidValue(length.path, "must be a positive integer or \"auto\"")
+                }
+                null
+            } else {
+                length.int().also {
+                    if (it <= 0) throw ProfileError.InvalidValue(length.path, "must be positive")
+                }
             }
             slots[keyType] = ProfileKeySlot(slot.cursor("ref").hexByte(), signatureLength)
         }
@@ -446,6 +453,9 @@ public object CardProfileLoader {
 
     /** A profile value that begins with this is a name to look up, not data. */
     private const val REFERENCE_PREFIX = "$"
+
+    /** The word a key slot writes for "read the length off the certificate". */
+    private const val AUTOMATIC_SIGNATURE_LENGTH = "auto"
 
     /**
      * DELIBERATELY UNTYPED, and this platform must not "fix" it either

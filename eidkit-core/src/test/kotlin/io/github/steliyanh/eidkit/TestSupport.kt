@@ -437,3 +437,75 @@ object Fixtures {
         return ""
     }
 }
+
+/**
+ * Certificates that carry a real public key and nothing else true: the names
+ * are invented, the validity is the epoch, and the signature is not one. For
+ * tests that need a key SIZE off a certificate, such as `"signatureLength":
+ * "auto"`.
+ */
+object SyntheticCertificates {
+    /** Small, so the suite stays fast; nothing under test depends on the size. */
+    const val RSA_OCTETS = 128
+
+    fun rsa(): ByteArray {
+        val generator = org.bouncycastle.crypto.generators.RSAKeyPairGenerator()
+        generator.init(
+            org.bouncycastle.crypto.params.RSAKeyGenerationParameters(
+                java.math.BigInteger.valueOf(65537),
+                java.security.SecureRandom(),
+                RSA_OCTETS * Byte.SIZE_BITS,
+                12,
+            ),
+        )
+        return certificate(
+            org.bouncycastle.crypto.util.SubjectPublicKeyInfoFactory.createSubjectPublicKeyInfo(
+                generator.generateKeyPair().public,
+            ),
+        )
+    }
+
+    fun ec(curve: String): ByteArray {
+        val oid = org.bouncycastle.asn1.x9.ECNamedCurveTable.getOID(curve)
+        val generator = org.bouncycastle.crypto.generators.ECKeyPairGenerator()
+        generator.init(
+            org.bouncycastle.crypto.params.ECKeyGenerationParameters(
+                org.bouncycastle.crypto.params.ECNamedDomainParameters(
+                    oid,
+                    org.bouncycastle.asn1.x9.ECNamedCurveTable.getByOID(oid),
+                ),
+                java.security.SecureRandom(),
+            ),
+        )
+        return certificate(
+            org.bouncycastle.crypto.util.SubjectPublicKeyInfoFactory.createSubjectPublicKeyInfo(
+                generator.generateKeyPair().public,
+            ),
+        )
+    }
+
+    private fun certificate(key: org.bouncycastle.asn1.x509.SubjectPublicKeyInfo): ByteArray {
+        val name = org.bouncycastle.asn1.x500.X500Name("CN=Invented Holder")
+        val builder = org.bouncycastle.cert.X509v3CertificateBuilder(
+            name,
+            java.math.BigInteger.ONE,
+            java.util.Date(0),
+            java.util.Date(0),
+            name,
+            key,
+        )
+        return builder.build(UnsignedContentSigner).encoded
+    }
+
+    private object UnsignedContentSigner : org.bouncycastle.operator.ContentSigner {
+        override fun getAlgorithmIdentifier() = org.bouncycastle.asn1.x509.AlgorithmIdentifier(
+            org.bouncycastle.asn1.pkcs.PKCSObjectIdentifiers.sha256WithRSAEncryption,
+        )
+
+        override fun getOutputStream(): java.io.OutputStream = java.io.OutputStream.nullOutputStream()
+
+        // NOT ZEROES: a whole-file READ BINARY trims trailing zero octets, so a
+        // signature of zeroes would come back shorter than it went in.
+        override fun getSignature(): ByteArray = ByteArray(RSA_OCTETS) { (it + 1).toByte() }
+    }
+}

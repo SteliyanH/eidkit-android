@@ -3,6 +3,7 @@
  */
 package io.github.steliyanh.eidkit.profile
 
+import io.github.steliyanh.eidkit.certificates.CardCertificate
 import io.github.steliyanh.eidkit.core.CardError
 import io.github.steliyanh.eidkit.core.Log
 import io.github.steliyanh.eidkit.core.debug
@@ -672,6 +673,29 @@ public class StepInterpreter(private val session: CardSession) {
      * sites, so a card shipping EC keys failed with no diagnosis. Here the
      * reference comes from the profile and the slot from the caller.
      */
+    /**
+     * The signature length of a key slot that wrote `"auto"`, read from the
+     * public key of the certificate an earlier step put in the context.
+     *
+     * IT REFUSES RATHER THAN GUESSES. With no certificate yet, or a certificate
+     * whose key is not the kind the caller asked to sign with, there is no
+     * honest length to send, and a wrong one is exactly the failure `"auto"`
+     * exists to remove.
+     */
+    private fun automaticSignatureLength(keyName: String, context: OperationContext): Int {
+        val path = "keys.$keyName.${context.keyType.wireValue}.signatureLength"
+        val certificate = context[ContextKey.certificate]?.bytesValue
+            ?: throw ProfileError.InvalidValue(
+                path,
+                "\"auto\" needs the certificate read into '${ContextKey.certificate}' by an earlier step",
+            )
+        return CardCertificate.signatureLength(certificate, context.keyType)
+            ?: throw ProfileError.InvalidValue(
+                path,
+                "\"auto\": the certificate's key is not ${context.keyType.wireValue}",
+            )
+    }
+
     private fun resolveProfileReference(name: String, context: OperationContext): RuntimeValue? {
         // THE SPLIT KEEPS EMPTY COMPONENTS, AND SO DOES THE TWIN'S NOW. IT IS ONE
         // GRAMMAR, WRITTEN DOWN ONCE: `docs/CARD-PROFILE.md`, "The grammar of a
@@ -695,7 +719,9 @@ public class StepInterpreter(private val session: CardSession) {
                     ?: throw ProfileError.DanglingReference("keys.${parts[1]}", context.keyType.wireValue)
                 when (parts[2]) {
                     "ref" -> RuntimeValue.Bytes(byteArrayOf(slot.reference))
-                    "signatureLength" -> RuntimeValue.Integer(slot.signatureLength)
+                    "signatureLength" -> RuntimeValue.Integer(
+                        slot.signatureLength ?: automaticSignatureLength(parts[1], context),
+                    )
                     else -> throw ProfileError.UnresolvedVariable(name)
                 }
             }

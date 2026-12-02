@@ -353,6 +353,9 @@ internal class JSONCursor(val value: JSONValue, val path: String = "") {
 
     fun string(): String = value.stringValue ?: throw ProfileError.WrongType(displayPath, "a string")
 
+    /** True when the value is a string, for the few fields that accept a word OR a number. */
+    fun isString(): Boolean = value.stringValue != null
+
     fun int(): Int = value.intValue ?: throw ProfileError.WrongType(displayPath, "an integer")
 
     /**

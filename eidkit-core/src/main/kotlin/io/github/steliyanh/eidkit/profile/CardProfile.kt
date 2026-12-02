@@ -76,8 +76,16 @@ public class ProfileCredential internal constructor(
     public val length: Int?,
 )
 
-/** One key slot: the reference byte and the signature length it produces. */
-public class ProfileKeySlot internal constructor(public val reference: Byte, public val signatureLength: Int)
+/**
+ * One key slot: the reference byte and the signature length it produces.
+ *
+ * [signatureLength] is NULL when the profile wrote `"auto"`: the length is then
+ * read, at the step that uses it, from the public key of the certificate the
+ * operation has already read into `certificate` — the modulus for RSA, twice
+ * the curve order for EC. A fixed number is a guess about the card's key size,
+ * and a wrong guess fails signing; the certificate is the card's own statement.
+ */
+public class ProfileKeySlot internal constructor(public val reference: Byte, public val signatureLength: Int?)
 
 /** A named key, with one slot per [CardKeyType] the card offers. */
 public class ProfileKey internal constructor(

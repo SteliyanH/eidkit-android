@@ -61,7 +61,9 @@ class TemplateProfileTest {
      */
     private val resetPassword = "unblock1"
 
-    private val holderFile = syntheticFile(size = 210)
+    // A real certificate, because the template's key slots say "auto": the
+    // signature length is read off this file's public key.
+    private val holderFile = SyntheticCertificates.rsa()
     private val issuerFileOne = syntheticFile(size = 160)
     private val issuerFileTwo = syntheticFile(size = 130)
 
@@ -241,7 +243,12 @@ class TemplateProfileTest {
             keyType = CardKeyType.rsa,
         )
 
-        val signatureLength = checkNotNull(template.key("signing").slot(CardKeyType.rsa)).signatureLength
+        assertEquals(
+            "the template reads its signature length off the certificate",
+            null,
+            checkNotNull(template.key("signing").slot(CardKeyType.rsa)).signatureLength,
+        )
+        val signatureLength = SyntheticCertificates.RSA_OCTETS
         assertEquals(signatureLength, signed.signature.size)
         assertArrayEquals(holderFile, signed.certificate)
         assertEquals(

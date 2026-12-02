@@ -160,7 +160,7 @@ class CeremonyTest {
         )
 
         // ── The results, under the names the contract gives them ──────────
-        val signatureLength = checkNotNull(profile.key("signing").slot(CardKeyType.rsa)).signatureLength
+        val signatureLength = checkNotNull(checkNotNull(profile.key("signing").slot(CardKeyType.rsa)).signatureLength)
         assertArrayEquals("the signature the card produced", signatureOf(signatureLength), signed.signature)
         assertArrayEquals("the holder's certificate", holderCertificate, signed.certificate)
         assertEquals("the chain is a SEQUENCE, not a concatenation", 2, signed.certificateChain.size)

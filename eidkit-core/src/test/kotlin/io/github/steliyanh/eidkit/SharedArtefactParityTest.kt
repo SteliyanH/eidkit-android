@@ -53,7 +53,7 @@ class SharedArtefactParityTest {
         assertNotNull("the schema must ship in this repository", schema.exists().takeIf { it })
         assertEquals(
             "the JSON Schema no longer matches eidkit-ios. Change it on both platforms in one review.",
-            "7d331a0d5e87c2eb2e7654850a44492e72589d43f271b6f0dea35006b04b14b8",
+            "72b6b5cdd09bfb09b438e95aff01c72309579468c98a5a8db50daac7bb802030",
             sha256(schema.readBytes()),
         )
     }
@@ -68,7 +68,7 @@ class SharedArtefactParityTest {
         val bytes = stream!!.use { it.readBytes() }
         assertEquals(
             "the template profile no longer matches eidkit-ios. Change it on both platforms in one review.",
-            "804346a32d27f22bb6402324085a849a15e53a4122abf09f1e4b34c36c15b6a9",
+            "9645616d371a1aa480ace9228b4e865c212a09429cc9c240c70cd0839a0b1c4a",
             sha256(bytes),
         )
     }
@@ -129,7 +129,7 @@ class SharedArtefactParityTest {
         assertNotNull("the profile document must ship in this repository", document.exists().takeIf { it })
         assertEquals(
             "docs/CARD-PROFILE.md no longer matches eidkit-ios. Change it on both platforms in one review.",
-            "fbc5942cd8ffcf4d5e9c3b22fac5ac783ca44826a9ee078d2d301b9d69ac791e",
+            "28a4896f69ffe332fdab468a2395c46152e7a17f847ae9dae9f27268262e49c6",
             sha256(document.readBytes()),
         )
     }

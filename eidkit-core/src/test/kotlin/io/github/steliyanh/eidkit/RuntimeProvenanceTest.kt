@@ -479,7 +479,7 @@ class RuntimeProvenanceTest {
         val slot = profile.key("signing").slot(CardKeyType.rsa)!!
         assertArrayEquals(
             "and the caller got back exactly what the card answered",
-            answer(slot.signatureLength),
+            answer(checkNotNull(slot.signatureLength)),
             signed.signature,
         )
         assertArrayEquals("with the certificate the card actually served", holderFile, signed.certificate)
